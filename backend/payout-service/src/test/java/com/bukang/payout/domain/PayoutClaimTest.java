@@ -22,7 +22,8 @@ import com.bukang.payout.domain.exception.PayoutClaimConflictException;
  * - 같은 날 배치가 두 번 돌아도 청구 알림은 1건 (SPEC 155줄)
  * - 입금 확인은 청구 단위로 한 번 (SPEC R4, docs/policy/06-판매자정산.md:245 "이미 끝낸 청구면 건너뛰어요")
  * - 청구 ID 형식: RC-만든 날-16진수 4자리 (docs/erd/cash.md:288 예 RC-20261214-0A3F)
- * 입금 기한(getDueDate)과 다음 날 청구 알림은 정책이 어긋나거나 정해지지 않아 테스트하지 않는다 (작업 기록 참고)
+ * - 입금 기한: 30일, 상계 실패일을 1일째로 세어 30일째가 기한이다 (사용자 결정 2026-11-29). 관리자 알림 날과 같다
+ * 다음 날 청구 알림과 31일째 관리자 알림은 정해지지 않아 테스트하지 않는다 (PR #843 열린 질문)
  */
 class PayoutClaimTest {
 
@@ -64,6 +65,34 @@ class PayoutClaimTest {
 		assertThat(claim.getAdminNotifiedAt()).isNull();
 		assertThat(claim.markAdminNotice(thirtiethDay, NOW)).isTrue();
 		assertThat(claim.getAdminNotifiedAt()).isEqualTo(NOW);
+	}
+
+	@ParameterizedTest(name = "상계 실패일 {0} → 입금 기한 {1}")
+	@DisplayName("입금 기한은 상계 실패일을 1일째로 세어 30일째다 (29일째는 기한 전, 31일째는 기한 지남)")
+	@CsvSource({
+		"2026-11-01, 2026-11-30",
+		// 월말에 실패: 31일 달
+		"2026-12-31, 2027-01-29",
+		// 2월을 넘는 경우: 평년은 3월 1일, 윤년은 2월 29일
+		"2027-01-31, 2027-03-01",
+		"2028-01-31, 2028-02-29"
+	})
+	void dueDateIsThirtiethDay(LocalDate startDate, LocalDate expectedDueDate) {
+		LocalDate dueDate = claimStartingAt(startDate).getDueDate();
+
+		assertThat(dueDate).isEqualTo(expectedDueDate);
+		assertThat(startDate.datesUntil(dueDate.plusDays(1)).count()).isEqualTo(30);
+	}
+
+	@ParameterizedTest(name = "상계 실패일 {0}")
+	@DisplayName("관리자 알림은 입금 기한 당일에 처음 나간다 (기한과 알림이 같은 날을 기준으로 쓴다)")
+	@ValueSource(strings = {"2026-11-01", "2026-12-31", "2027-01-31", "2028-01-31"})
+	void adminNoticeStartsOnDueDate(LocalDate startDate) {
+		PayoutClaim claim = claimStartingAt(startDate);
+		LocalDate dueDate = claim.getDueDate();
+
+		assertThat(claim.markAdminNotice(dueDate.minusDays(1), NOW)).isFalse();
+		assertThat(claim.markAdminNotice(dueDate, NOW)).isTrue();
 	}
 
 	@Test
