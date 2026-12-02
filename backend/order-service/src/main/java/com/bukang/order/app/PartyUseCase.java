@@ -45,6 +45,7 @@ import com.bukang.order.out.PartyRepository;
 import com.bukang.order.out.PartyRepository.JoinTarget;
 import com.bukang.order.out.crew.CrewPort;
 import com.bukang.order.out.crew.CrewPort.CrewMembership;
+import com.bukang.order.out.member.MemberNicknamesPort;
 import com.bukang.order.out.race.RaceCourseInfo;
 import com.bukang.order.out.race.RaceCourseInfo.CrewSale;
 import com.bukang.order.out.race.RaceCoursePort;
@@ -81,6 +82,7 @@ public class PartyUseCase {
 	private final ParticipationRepository participationRepository;
 	private final RaceCoursePort raceCoursePort;
 	private final CrewPort crewPort;
+	private final MemberNicknamesPort memberNicknamesPort;
 	private final EventPublisher eventPublisher;
 	private final TransactionTemplate transactionTemplate;
 
@@ -138,6 +140,7 @@ public class PartyUseCase {
 		long partyId = target.partyId();
 		RaceCourseInfo course = findOpenCourse(target.raceCourseId(), now);
 		LocalDateTime crewJoinedAt = checkCrewMember(target.crewId(), memberId);
+		String nickname = findNickname(memberId);
 		return readCommitted().execute(status -> {
 			Party party = lockParty(partyId);
 			// 확인하는 사이 파티장이 링크를 다시 만들었으면 옛 링크다
@@ -155,7 +158,11 @@ public class PartyUseCase {
 			checkNoLiveParticipation(party.getRaceId(), memberId, partyId);
 			row.ifPresentOrElse(left -> left.rejoin(crewJoinedAt, now),
 				() -> saveMember(partyId, memberId, party.getCrewId(), crewJoinedAt, now));
-			return saveParticipation(party, memberId, course, checked, now);
+			Participation participation = saveParticipation(party, memberId, course, checked, now);
+			// 받는 사람은 파티장만이다 (CRU-171 추천값, 정책에 규정 없음). 롤백되면 나가지 않는다
+			eventPublisher.publish(NotificationRequestedEvent.of(party.getLeaderMemberId(),
+				NotificationKind.PARTY_JOINED, "파티원이 합류했어요", nickname + "님이 파티에 합류했어요.", "/parties/" + partyId));
+			return participation;
 		});
 	}
 
@@ -356,6 +363,17 @@ public class PartyUseCase {
 
 	private static boolean joinedInTime(CrewMembership membership, CrewSale crewSale) {
 		return membership.joinedAt() != null && !membership.joinedAt().isAfter(crewSale.joinDeadline());
+	}
+
+	// 알림 문구에만 쓰므로 회원 서비스가 멈추거나 응답에 없으면 파티 조회처럼 「크루원」으로 쓰고 합류는 막지 않는다
+	private String findNickname(long memberId) {
+		try {
+			return memberNicknamesPort.findNicknames(List.of(memberId))
+				.getOrDefault(memberId, PartyQueryFacade.UNKNOWN_NICKNAME);
+		} catch (ExternalServiceUnavailableException exception) {
+			log.warn("회원 서비스가 닉네임을 주지 않아 합류 알림에 「{}」로 씁니다. 회원 {}", PartyQueryFacade.UNKNOWN_NICKNAME, memberId);
+			return PartyQueryFacade.UNKNOWN_NICKNAME;
+		}
 	}
 
 	// shortcut: 주문은 파티장 닉네임을 몰라 문구에 넣지 않는다. 회원 정보를 받게 되면 넣는다

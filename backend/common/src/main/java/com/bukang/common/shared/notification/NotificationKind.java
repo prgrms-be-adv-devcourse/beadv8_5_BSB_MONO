@@ -19,6 +19,8 @@ public enum NotificationKind {
 	CREW_JOINED,
 	// 파티장이 파티를 만들며 고른 크루원에게 참가 링크를 보낸다 (주문, BUK-182)
 	PARTY_INVITED,
+	// 크루원이 파티에 합류했다. 파티장에게 알린다 (주문, CRU-171)
+	PARTY_JOINED,
 	// 파티 신청 뒤 파티원에게 결제를 요청한다 (주문, BUK-37)
 	PARTY_PAYMENT_REQUESTED,
 	// 파티 결제 마감이 다가온다 (주문, BUK-38)

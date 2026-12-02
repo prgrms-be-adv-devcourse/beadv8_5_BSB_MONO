@@ -262,6 +262,36 @@ class ApiV1PartyTest {
 	}
 
 	@Test
+	@DisplayName("크루원이 합류하면 파티장에게 합류 알림을 한 번 보낸다. 합류가 거절되면(409) 보내지 않는다 (CRU-171)")
+	void joinNotifiesLeader() throws Exception {
+		memberPorts.member("달리는파티원", MEMBER);
+		String token = token(create(LEADER, COURSE_HALF));
+		long partyId = partyRepository.findAll().getFirst().getId();
+
+		join(MEMBER, token).andExpect(status().isCreated());
+		join(MEMBER, token).andExpect(status().isConflict());
+
+		ArgumentCaptor<NotificationRequestedEvent> sent = ArgumentCaptor.forClass(NotificationRequestedEvent.class);
+		verify(notificationSender, times(1)).send(sent.capture());
+		assertThat(sent.getValue().memberId()).isEqualTo(LEADER);
+		assertThat(sent.getValue().kind()).isEqualTo(NotificationKind.PARTY_JOINED);
+		assertThat(sent.getValue().body()).isEqualTo("달리는파티원님이 파티에 합류했어요.");
+		assertThat(sent.getValue().href()).isEqualTo("/parties/" + partyId);
+	}
+
+	@Test
+	@DisplayName("닉네임을 받지 못해도 합류는 되고, 합류 알림에는 「크루원」으로 쓴다 (CRU-171)")
+	void joinNotifiesLeaderWithoutNickname() throws Exception {
+		String token = token(create(LEADER, COURSE_HALF));
+
+		join(MEMBER, token).andExpect(status().isCreated());
+
+		ArgumentCaptor<NotificationRequestedEvent> sent = ArgumentCaptor.forClass(NotificationRequestedEvent.class);
+		verify(notificationSender, times(1)).send(sent.capture());
+		assertThat(sent.getValue().body()).isEqualTo("크루원님이 파티에 합류했어요.");
+	}
+
+	@Test
 	@DisplayName("파티 만들기·합류도 참가자 이름·생년월일·휴대폰을 회원 본인인증 값으로 저장하고, 회원 서비스가 실패하면 503이고 합류가 남지 않는다 (CRU-59)")
 	void partyParticipantFromMemberIdentity() throws Exception {
 		memberPorts.identity(LEADER, new MemberIdentity("박파티장", LocalDate.of(1990, 3, 3), "010-5555-6666"));
