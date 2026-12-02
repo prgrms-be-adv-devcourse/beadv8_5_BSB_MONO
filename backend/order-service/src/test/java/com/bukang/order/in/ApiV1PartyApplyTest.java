@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -570,6 +571,8 @@ class ApiV1PartyApplyTest {
 		for (long member : members) {
 			join(member, token).andExpect(status().isCreated());
 		}
+		// 합류 알림(CRU-171)은 ApiV1PartyTest가 본다. 여기서는 신청 뒤 알림만 센다
+		clearInvocations(notificationSender);
 		return ((Number)JsonPath.read(created, "$.data.party.id")).longValue();
 	}
 
