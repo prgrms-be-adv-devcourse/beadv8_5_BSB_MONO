@@ -118,7 +118,7 @@ export function useAdmissionCountdown(deadline: number | null) {
 }
 
 /**
- * 대기열 내 차례(M05-Q2) → 신청서(M05)의 남은 시간 띠.
+ * 대기열에서 입장한 뒤 신청서(M05)부터 보여 주는 남은 시간 띠.
  * 남은 시간이 0이 되면 입장 시간 만료 화면(M07-1)으로 보낸다.
  * @returns admitted: 입장 중인지 / remaining: 띠에 보여 줄 남은 초 (입장 중이 아니면 null) /
  * isError · errorStatus: 입장 확인이 오류로 끝났는지와 그 HTTP 상태
