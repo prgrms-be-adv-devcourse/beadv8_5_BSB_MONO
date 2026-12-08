@@ -24,12 +24,18 @@ public class NotificationUseCase {
 	private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
 	private final NotificationRepository notificationRepository;
+	private final NotificationSettingUseCase notificationSettingUseCase;
 
 	// 받은 알림을 저장한다. 같은 메시지 ID가 이미 있으면 건너뛴다 (두 번 받아도 알림 하나)
 	// 동시에 같은 메시지가 오면 message_id 유니크 제약이 마지막으로 막는다. 그 밖의 저장 실패(글자 수 초과 등)는 경고로 남기고 버린다
 	public void save(String messageId, NotificationRequestedEvent event) {
 		if (notificationRepository.existsByMessageId(messageId)) {
 			log.info("이미 받은 알림이라 건너뜁니다. messageId={}, memberId={}", messageId, event.memberId());
+			return;
+		}
+		if (notificationSettingUseCase.isOff(event.memberId(), event.kind())) {
+			log.info("회원이 끈 알림이라 저장하지 않습니다. messageId={}, memberId={}, kind={}", messageId, event.memberId(),
+				event.kind());
 			return;
 		}
 		try {
