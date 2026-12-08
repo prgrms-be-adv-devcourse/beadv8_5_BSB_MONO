@@ -73,7 +73,7 @@ public class PayoutReconcileUseCase {
 	private List<RaceSchedule> targetRaces(PayoutStage stage, LocalDate today, LocalDateTime now) {
 		LocalDate newTargetDate = stage == PayoutStage.일차_정산
 			? PayoutCreateDate.refundDeadlineFor(today) : PayoutCreateDate.raceDateFor(today);
-		LocalDate from = newTargetDate.minusDays(PayoutCreateUseCase.LOOKBACK_DAYS - 1);
+		LocalDate from = PayoutCreateDate.lookbackStart(newTargetDate);
 		List<RaceSchedule> races;
 		try {
 			races = stage == PayoutStage.일차_정산

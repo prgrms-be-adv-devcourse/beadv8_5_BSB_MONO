@@ -13,6 +13,7 @@ public final class PayoutCreateDate {
 	private static final int DAYS_AFTER_RACE = 1;
 	// 환불 마감일 다음 날
 	private static final int DAYS_AFTER_REFUND_DEADLINE = 1;
+	private static final int LOOKBACK_DAYS = 7;
 
 	private PayoutCreateDate() {
 	}
@@ -34,6 +35,11 @@ public final class PayoutCreateDate {
 	// 1차 정산 생성일이 createDate인 대회의 환불 마감일 (1차 배치가 오늘 정산할 대회를 찾을 때 쓴다)
 	public static LocalDate refundDeadlineFor(LocalDate createDate) {
 		return createDate.minusDays(DAYS_AFTER_REFUND_DEADLINE);
+	}
+
+	// 정산 생성과 대사가 공유하는 조회 기간의 첫날. 마지막 날도 기간에 포함한다 (PRO-61)
+	public static LocalDate lookbackStart(LocalDate inclusiveEnd) {
+		return inclusiveEnd.minusDays(LOOKBACK_DAYS - 1);
 	}
 
 	// 정산 생성일 전날까지만 환불할 수 있다. 정산 생성일 당일부터는 대회 취소·일정 변경 환불도 막는다 (payout.md 2-2, PRO-28)
