@@ -31,10 +31,8 @@ import lombok.NoArgsConstructor;
 @Table(name = "PAYOUT_PAYOUT_CLAIM",
 	uniqueConstraints = @UniqueConstraint(name = "uk_payout_claim_seller_race", columnNames = {"seller_id", "race_id"}))
 public class PayoutClaim extends BaseIdAndTime {
-	// 관리자 알림을 남기는 날: 상계 실패일을 1일째로 셀 때 30일째 (피그잼 [6 / 3-3])
-	private static final int ADMIN_NOTICE_DAY = 30;
-	// 판매자가 청구액을 입금할 기한: 상계 실패일 + 30일 (11/6 결정, 일단 30일)
-	private static final int PAYMENT_DUE_DAYS = 30;
+	// 입금 기한: 상계 실패일을 1일째로 셀 때 30일째 (2026-11-29 결정). 관리자 알림도 이날부터 남긴다 (피그잼 [6 / 3-3])
+	private static final int PAYMENT_DUE_DAY = 30;
 
 	private static final DateTimeFormatter CODE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
 
@@ -103,7 +101,7 @@ public class PayoutClaim extends BaseIdAndTime {
 
 	// 판매자 입금 기한. 저장하지 않고 상계 실패일에서 계산한다
 	public LocalDate getDueDate() {
-		return startDate.plusDays(PAYMENT_DUE_DAYS);
+		return startDate.plusDays(PAYMENT_DUE_DAY - 1);
 	}
 
 	// 오늘 판매자 청구 알림을 남겨야 하는지. 남긴다고 보고 날짜를 적는다
@@ -115,12 +113,12 @@ public class PayoutClaim extends BaseIdAndTime {
 		return true;
 	}
 
-	// 오늘 관리자 알림을 남겨야 하는지. 30일째부터 한 번만 남긴다
+	// 오늘 관리자 알림을 남겨야 하는지. 입금 기한 날(30일째)부터 한 번만 남긴다
 	public boolean markAdminNotice(LocalDate today, LocalDateTime now) {
 		if (status != PayoutClaimStatus.청구_중 || adminNotifiedAt != null) {
 			return false;
 		}
-		if (today.isBefore(startDate.plusDays(ADMIN_NOTICE_DAY - 1))) {
+		if (today.isBefore(getDueDate())) {
 			return false;
 		}
 		this.adminNotifiedAt = now;

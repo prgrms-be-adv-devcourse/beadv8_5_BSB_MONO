@@ -240,7 +240,7 @@ class PayoutClaimUseCaseTest {
 		PayoutClaim claim = claims().getFirst();
 		assertThat(claim.getClaimCode())
 			.isEqualTo("RC-%s-%04X".formatted(FINAL_CREATED_DATE.toString().replace("-", ""), claim.getId() & 0xFFFF));
-		assertThat(claim.getDueDate()).isEqualTo(FINAL_CREATED_DATE.plusDays(30));
+		assertThat(claim.getDueDate()).isEqualTo(FINAL_CREATED_DATE.plusDays(29)); // 상계 실패일을 1일째로 세어 30일째
 	}
 
 	@Test
@@ -542,7 +542,7 @@ class PayoutClaimUseCaseTest {
 		run(FINAL_CREATED_DATE);
 
 		PayoutClaim claim = claims().getFirst();
-		assertThat(requests).containsExactly(claim.getClaimCode() + "/105500/" + FINAL_CREATED_DATE.plusDays(30));
+		assertThat(requests).containsExactly(claim.getClaimCode() + "/105500/" + FINAL_CREATED_DATE.plusDays(29));
 		assertThat(claim).extracting(PayoutClaim::getVirtualBankName, PayoutClaim::getVirtualAccountNumber)
 			.containsExactly("신한은행", "56211234567890");
 		assertThat(output).contains("[청구 알림]").doesNotContain("56211234567890");
@@ -707,7 +707,7 @@ class PayoutClaimUseCaseTest {
 		NotificationRequestedEvent notice = sentNotices(1).getFirst();
 		assertThat(notice.memberId()).isEqualTo(SELLER_MEMBER_ID);
 		assertThat(notice.kind()).isEqualTo(NotificationKind.PAYOUT_CLAIM_REQUESTED);
-		assertThat(notice.body()).contains("대회 A", "105,500원", "신한은행 56211234567890", "2027.1.13");
+		assertThat(notice.body()).contains("대회 A", "105,500원", "신한은행 56211234567890", "2027.1.12");
 		assertThat(notice.href()).isEqualTo("/seller/settlements");
 	}
 

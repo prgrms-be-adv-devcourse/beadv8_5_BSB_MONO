@@ -19,7 +19,7 @@ public class PayoutClaimDto {
 	private final long raceId;
 	private final long amount;
 	private final LocalDate startDate;
-	// 판매자 입금 기한 (상계 실패일 + 30일)
+	// 판매자 입금 기한 (상계 실패일을 1일째로 세어 30일째)
 	private final LocalDate dueDate;
 	private final PayoutClaimStatus status;
 	// 입금 확인 전에는 null
