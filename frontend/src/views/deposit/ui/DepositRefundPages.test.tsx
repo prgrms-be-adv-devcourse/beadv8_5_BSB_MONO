@@ -661,12 +661,20 @@ describe('예치금 돌려받기 (M22, 환급 변경안 11/5)', () => {
   })
 
   it('가짜 응답 모드에서는 같은 키로 두 번 보내도 한 번만 빠지고 같은 결과를 받는다', async () => {
+    let cookie = ''
     const send = (idempotencyKey: string) =>
       fetch('http://localhost/api/v1/cash/withdrawals', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+          Cookie: cookie,
+        },
         body: JSON.stringify({ bankCode: '004', accountNumber: '1', accountHolder: '김러너' }),
-      }).then((r) => r.json() as Promise<{ data: WithdrawalResult }>)
+      }).then((r) => {
+        cookie = r.headers.getSetCookie()[0]?.split(';')[0] ?? cookie
+        return r.json() as Promise<{ data: WithdrawalResult }>
+      })
 
     const first = await send('same-key')
     const again = await send('same-key')
@@ -677,7 +685,11 @@ describe('예치금 돌려받기 (M22, 환급 변경안 11/5)', () => {
     // 다른 키로 보내면 잔액이 없어 거절된다
     const other = await fetch('http://localhost/api/v1/cash/withdrawals', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'other-key' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'other-key',
+        Cookie: cookie,
+      },
       body: JSON.stringify({}),
     })
     expect(other.status).toBe(400)

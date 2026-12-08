@@ -1,8 +1,10 @@
 import { http, HttpResponse } from 'msw'
 
+import { issueMockState, readMockState } from './mock-state'
+
 /**
  * 문의 목. 백엔드 inquiry-service(ApiV1InquiryController)의 경로 · 응답 모양을 따른다.
- * 처음 값은 시안(문의 · 11/10)의 내 문의 3건이다. 남기기 · 고치기 · 지우기 · 답변이 메모리 목록에 반영된다.
+ * 처음 값은 시안(문의 · 11/10)의 내 문의 3건이다. 남기기 · 고치기 · 지우기 · 답변이 쿠키에 반영된다.
  * 호출한 회원이 누구인지는 따지지 않는다(가짜 응답 모드 전용).
  */
 type Row = {
@@ -74,13 +76,27 @@ const seed = (): Row[] => [
   },
 ]
 
-let rows = seed()
-let nextId = 4
-
-export function resetMockInquiriesForTesting() {
-  rows = seed()
-  nextId = 4
+type Cookies = Record<string, string>
+const rowsOf = (cookies: Cookies) => {
+  const changes = readMockState<Row[]>(cookies, 'mockInquiry', [])
+  return [
+    ...changes.filter((r) => r.id > 3).toReversed(),
+    ...seed().map((r) => changes.find((c) => c.id === r.id) ?? r),
+  ]
 }
+
+function saved(message: string, data: unknown, cookies: Cookies, row: Row, status = 200) {
+  const changes = readMockState<Row[]>(cookies, 'mockInquiry', []).filter((r) => r.id !== row.id)
+  changes.push(row)
+  // shortcut: 쿠키 3.5KB 안에서 최근 변경만 남김, 실제 백엔드가 생기면 제거
+  while (issueMockState('mockInquiry', changes).length > 3500 && changes.length) changes.shift()
+  return HttpResponse.json(
+    { status, message, data },
+    { status, headers: { 'Set-Cookie': issueMockState('mockInquiry', changes) } },
+  )
+}
+
+export function resetMockInquiriesForTesting() {}
 
 const ok = (message: string, data: unknown, status = 200) =>
   HttpResponse.json({ status, message, data }, { status })
@@ -102,8 +118,8 @@ const conflict = () =>
 const invalid = (message: string) =>
   HttpResponse.json({ status: 400, message, data: null }, { status: 400 })
 
-const visible = () => rows.filter((r) => !r.deleted)
-const find = (id: string) => visible().find((r) => r.id === Number(id))
+const visible = (cookies: Cookies) => rowsOf(cookies).filter((r) => !r.deleted)
+const find = (cookies: Cookies, id: string) => visible(cookies).find((r) => r.id === Number(id))
 
 const toDto = (r: Row, manage = false, admin = false) => {
   const { memberNickname, deleted, ...rest } = r
@@ -156,8 +172,13 @@ const manageList = (scope: Row[], status: string | null, admin: boolean) =>
     answeredCount: scope.filter((r) => r.status === 'ANSWERED').length,
   })
 
-const answerWith = async (request: Request, id: string, assignee: 'SELLER' | 'ADMIN') => {
-  const row = find(id)
+const answerWith = async (
+  request: Request,
+  cookies: Cookies,
+  id: string,
+  assignee: 'SELLER' | 'ADMIN',
+) => {
+  const row = find(cookies, id)
   if (!row || row.assignee !== assignee) return notFound()
   if (row.status === 'ANSWERED') return conflict()
   const { content } = (await request.json()) as { content?: string }
@@ -165,16 +186,16 @@ const answerWith = async (request: Request, id: string, assignee: 'SELLER' | 'AD
   row.status = 'ANSWERED'
   row.answer = content
   row.answeredAt = new Date().toISOString().slice(0, 19)
-  return ok('답변을 남겼습니다.', toDto(row, true, assignee === 'ADMIN'))
+  return saved('답변을 남겼습니다.', toDto(row, true, assignee === 'ADMIN'), cookies, row)
 }
 
 export const inquiryHandlers = [
-  http.post('*/api/v1/inquiry/inquiries', async ({ request }) => {
+  http.post('*/api/v1/inquiry/inquiries', async ({ request, cookies }) => {
     const body = (await request.json()) as Record<string, string | number | null>
     if (!body.title || !body.body) return invalid('제목과 문의 내용을 입력해주세요.')
     const type = String(body.type)
     const row: Row = {
-      id: nextId++,
+      id: Math.max(3, ...rowsOf(cookies).map((r) => r.id)) + 1,
       raceId: (body.raceId as number | null) ?? null,
       orderId: (body.orderId as number | null) ?? null,
       type,
@@ -187,25 +208,24 @@ export const inquiryHandlers = [
       createDate: new Date().toISOString().slice(0, 19),
       memberNickname: '달리는곰',
     }
-    rows.unshift(row)
-    return ok('문의를 남겼습니다.', toDto(row), 201)
+    return saved('문의를 남겼습니다.', toDto(row), cookies, row, 201)
   }),
-  http.get('*/api/v1/inquiry/inquiries/me', () =>
+  http.get('*/api/v1/inquiry/inquiries/me', ({ cookies }) =>
     ok(
       '문의 목록을 조회했습니다.',
       page(
-        sorted(visible())
+        sorted(visible(cookies))
           .sort((a, b) => b.createDate.localeCompare(a.createDate))
           .map((r) => toDto(r)),
       ),
     ),
   ),
-  http.get('*/api/v1/inquiry/inquiries/:id', ({ params }) => {
-    const row = find(String(params.id))
+  http.get('*/api/v1/inquiry/inquiries/:id', ({ params, cookies }) => {
+    const row = find(cookies, String(params.id))
     return row ? ok('문의를 조회했습니다.', toDto(row)) : notFound()
   }),
-  http.patch('*/api/v1/inquiry/inquiries/:id', async ({ params, request }) => {
-    const row = find(String(params.id))
+  http.patch('*/api/v1/inquiry/inquiries/:id', async ({ params, request, cookies }) => {
+    const row = find(cookies, String(params.id))
     if (!row) return notFound()
     if (row.status === 'ANSWERED') return conflict()
     const body = (await request.json()) as { title?: string; body?: string }
@@ -213,43 +233,43 @@ export const inquiryHandlers = [
       return invalid('제목과 문의 내용을 입력해주세요.')
     row.title = body.title
     row.body = body.body
-    return ok('문의를 고쳤습니다.', toDto(row))
+    return saved('문의를 고쳤습니다.', toDto(row), cookies, row)
   }),
-  http.delete('*/api/v1/inquiry/inquiries/:id', ({ params }) => {
-    const row = find(String(params.id))
+  http.delete('*/api/v1/inquiry/inquiries/:id', ({ params, cookies }) => {
+    const row = find(cookies, String(params.id))
     if (!row) return notFound()
     if (row.status === 'ANSWERED') return conflict()
     row.deleted = true
-    return ok('문의를 지웠습니다.', null)
+    return saved('문의를 지웠습니다.', null, cookies, row)
   }),
-  http.get('*/api/v1/inquiry/seller/inquiries', ({ request }) =>
+  http.get('*/api/v1/inquiry/seller/inquiries', ({ request, cookies }) =>
     manageList(
-      visible().filter((r) => r.assignee === 'SELLER'),
+      visible(cookies).filter((r) => r.assignee === 'SELLER'),
       new URL(request.url).searchParams.get('status'),
       false,
     ),
   ),
-  http.get('*/api/v1/inquiry/seller/inquiries/:id', ({ params }) => {
-    const row = find(String(params.id))
+  http.get('*/api/v1/inquiry/seller/inquiries/:id', ({ params, cookies }) => {
+    const row = find(cookies, String(params.id))
     return row?.assignee === 'SELLER' ? ok('문의를 조회했습니다.', toDto(row, true)) : notFound()
   }),
-  http.post('*/api/v1/inquiry/seller/inquiries/:id/answer', ({ params, request }) =>
-    answerWith(request, String(params.id), 'SELLER'),
+  http.post('*/api/v1/inquiry/seller/inquiries/:id/answer', ({ params, request, cookies }) =>
+    answerWith(request, cookies, String(params.id), 'SELLER'),
   ),
-  http.get('*/api/v1/inquiry/admin/inquiries', ({ request }) => {
+  http.get('*/api/v1/inquiry/admin/inquiries', ({ request, cookies }) => {
     const query = new URL(request.url).searchParams
     const assignee = query.get('assignee')
     return manageList(
-      visible().filter((r) => !assignee || r.assignee === assignee),
+      visible(cookies).filter((r) => !assignee || r.assignee === assignee),
       query.get('status'),
       true,
     )
   }),
-  http.get('*/api/v1/inquiry/admin/inquiries/:id', ({ params }) => {
-    const row = find(String(params.id))
+  http.get('*/api/v1/inquiry/admin/inquiries/:id', ({ params, cookies }) => {
+    const row = find(cookies, String(params.id))
     return row ? ok('문의를 조회했습니다.', toDto(row, true, true)) : notFound()
   }),
-  http.post('*/api/v1/inquiry/admin/inquiries/:id/answer', ({ params, request }) =>
-    answerWith(request, String(params.id), 'ADMIN'),
+  http.post('*/api/v1/inquiry/admin/inquiries/:id/answer', ({ params, request, cookies }) =>
+    answerWith(request, cookies, String(params.id), 'ADMIN'),
   ),
 ]

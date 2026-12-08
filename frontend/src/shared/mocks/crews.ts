@@ -11,6 +11,7 @@ import {
 } from '@/shared/api/generated/member/member.msw'
 
 import { freshMemberOf } from './mock-member'
+import { MOCK_LOGIN_MARK_COOKIE_NAME } from './mock-session'
 
 /**
  * 크루 목. 명세 예시는 시각이 고정(2026-11-02)이라 초대 링크가 이미 끝난 것처럼 보인다.
@@ -77,8 +78,14 @@ function crewFailure(crewId: string) {
 
 export const crewHandlers = [
   http.get('*/api/v1/member/crews/me', ({ cookies }) => {
-    if (!freshMemberOf(cookies)) return undefined
-    return HttpResponse.json({ status: 200, message: '내 크루 목록을 조회했습니다.', data: [] })
+    if (freshMemberOf(cookies))
+      return HttpResponse.json({ status: 200, message: '내 크루 목록을 조회했습니다.', data: [] })
+    if (!cookies[MOCK_LOGIN_MARK_COOKIE_NAME]) return undefined
+    const example = getFindMyCrewsResponseMock()
+    return HttpResponse.json({
+      ...example,
+      data: [...(example.data ?? []), { ...example.data![0], crewId: 7, name: '함께 달리는 크루' }],
+    })
   }),
   http.get('*/api/v1/member/crews/invites/:inviteToken', ({ params }) => {
     const token = String(params.inviteToken)
@@ -112,6 +119,12 @@ export const crewHandlers = [
     const failure = crewFailure(crewId)
     if (failure) return failure
     const example = getFindCrewResponseMock()
+    if (Number(crewId) === 7) {
+      return HttpResponse.json({
+        ...example,
+        data: { ...example.data, crewId: 7, name: '함께 달리는 크루' },
+      })
+    }
     if (Number(crewId) === SOLO_CREW_ID) {
       const leader = example.data!.members.filter((member) => member.role === 'LEADER')
       return HttpResponse.json({

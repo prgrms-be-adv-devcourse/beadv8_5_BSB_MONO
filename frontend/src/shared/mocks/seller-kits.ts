@@ -2,6 +2,8 @@ import { http, HttpResponse } from 'msw'
 
 import type { SellerKitDto } from '@/shared/api/generated/order/order.schemas'
 
+import { issueMockState, readMockState } from './mock-state'
+
 type MockKit = SellerKitDto & { orderItemId: number; beforeRefundDeadline?: boolean }
 
 function createMockKits(): MockKit[] {
@@ -91,12 +93,51 @@ function createMockKits(): MockKit[] {
   ]
 }
 
-let kits = createMockKits()
+type KitChange = Pick<
+  MockKit,
+  | 'orderItemId'
+  | 'kitDeliveryStatus'
+  | 'kitCarrier'
+  | 'kitTrackingNumber'
+  | 'kitShippedAt'
+  | 'kitDeliveredAt'
+>
 
-/** 테스트 사이에 발송 · 배송 완료 상태가 넘어가지 않게 처음으로 돌린다. */
-export function resetMockKitsForTesting() {
-  kits = createMockKits()
+function kitsOf(cookies: Record<string, string>) {
+  const changes = readMockState<KitChange[]>(cookies, 'mockKits', [])
+  return createMockKits().map((kit) => ({
+    ...kit,
+    ...changes.find((change) => change.orderItemId === kit.orderItemId),
+  }))
 }
+
+function kitCookie(cookies: Record<string, string>, kit: MockKit) {
+  const changes = readMockState<KitChange[]>(cookies, 'mockKits', []).filter(
+    (change) => change.orderItemId !== kit.orderItemId,
+  )
+  const {
+    orderItemId,
+    kitDeliveryStatus,
+    kitCarrier,
+    kitTrackingNumber,
+    kitShippedAt,
+    kitDeliveredAt,
+  } = kit
+  changes.push({
+    orderItemId,
+    kitDeliveryStatus,
+    kitCarrier,
+    kitTrackingNumber,
+    kitShippedAt,
+    kitDeliveredAt,
+  })
+  // shortcut: 쿠키 3.5KB 안에서 최근 변경만 남김, 실제 백엔드가 생기면 제거
+  while (issueMockState('mockKits', changes).length > 3500 && changes.length) changes.shift()
+  return issueMockState('mockKits', changes)
+}
+
+/** 쿠키에 상태가 있으므로 서버에서 초기화할 값은 없다. */
+export function resetMockKitsForTesting() {}
 
 const NOW = () => new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 19)
 
@@ -110,8 +151,8 @@ function fail(status: number, code: string, message: string) {
   return HttpResponse.json({ status, code, message, data: null }, { status })
 }
 
-function findKit(rawId: string | readonly string[] | undefined) {
-  return kits.find((kit) => String(kit.orderItemId) === rawId)
+function findKit(cookies: Record<string, string>, rawId: string | readonly string[] | undefined) {
+  return kitsOf(cookies).find((kit) => String(kit.orderItemId) === rawId)
 }
 
 /**
@@ -123,7 +164,8 @@ function findKit(rawId: string | readonly string[] | undefined) {
  * 생성된 핸들러보다 앞에 둬서 먼저 걸리게 한다.
  */
 export const sellerKitHandlers = [
-  http.get('*/api/v1/order/seller/kits/summary', () => {
+  http.get('*/api/v1/order/seller/kits/summary', ({ cookies }) => {
+    const kits = kitsOf(cookies)
     const count = (status: string) => kits.filter((k) => k.kitDeliveryStatus === status).length
     return HttpResponse.json({
       status: 200,
@@ -139,7 +181,8 @@ export const sellerKitHandlers = [
     })
   }),
   // 내려받기: 목록과 같은 조건으로 거른 CSV(UTF-8 BOM). 사유가 비면 서버처럼 400
-  http.post('*/api/v1/order/seller/kits/export', async ({ request }) => {
+  http.post('*/api/v1/order/seller/kits/export', async ({ request, cookies }) => {
+    const kits = kitsOf(cookies)
     const body = (await request.json()) as { raceId?: number; status?: string; reason?: string }
     if (!body.reason?.trim()) {
       return HttpResponse.json(
@@ -164,7 +207,8 @@ export const sellerKitHandlers = [
     const csv = ['\uFEFF주문번호,종목,참가자 이름,배송 상태,운송장 번호', ...lines].join('\r\n')
     return new HttpResponse(csv + '\r\n', { headers: { 'Content-Type': 'text/csv;charset=UTF-8' } })
   }),
-  http.get('*/api/v1/order/seller/kits', ({ request }) => {
+  http.get('*/api/v1/order/seller/kits', ({ request, cookies }) => {
+    const kits = kitsOf(cookies)
     const params = new URL(request.url).searchParams
     const status = params.get('status')
     const raceId = params.get('raceId')
@@ -184,68 +228,83 @@ export const sellerKitHandlers = [
       },
     })
   }),
-  http.post('*/api/v1/order/seller/kits/:orderItemId/shipment', async ({ params, request }) => {
-    const kit = findKit(params.orderItemId)
-    if (!kit) return fail(404, 'ORDER_ITEM_NOT_FOUND', '주문에 없는 상품입니다.')
-    const body = (await request.json().catch(() => ({}))) as {
-      carrier?: string
-      trackingNumber?: string
-    }
-    if (!body.carrier?.trim()) return fail(400, 'INVALID_REQUEST', '택배사를 입력해주세요.')
-    if (!body.trackingNumber?.trim()) {
-      return fail(400, 'INVALID_REQUEST', '송장 번호를 입력해주세요.')
-    }
-    if (kit.kitDeliveryStatus !== 'PREPARING') {
-      return fail(409, 'ORDER_KIT_NOT_SHIPPABLE', '이미 발송한 키트입니다.')
-    }
-    if (kit.beforeRefundDeadline) {
-      return fail(
-        409,
-        'ORDER_KIT_NOT_SHIPPABLE',
-        '아직 환불할 수 있는 참가권이라 발송할 수 없습니다(환불 기한: 2026-12-10).',
+  http.post(
+    '*/api/v1/order/seller/kits/:orderItemId/shipment',
+    async ({ params, request, cookies }) => {
+      const kit = findKit(cookies, params.orderItemId)
+      if (!kit) return fail(404, 'ORDER_ITEM_NOT_FOUND', '주문에 없는 상품입니다.')
+      const body = (await request.json().catch(() => ({}))) as {
+        carrier?: string
+        trackingNumber?: string
+      }
+      if (!body.carrier?.trim()) return fail(400, 'INVALID_REQUEST', '택배사를 입력해주세요.')
+      if (!body.trackingNumber?.trim()) {
+        return fail(400, 'INVALID_REQUEST', '송장 번호를 입력해주세요.')
+      }
+      if (kit.kitDeliveryStatus !== 'PREPARING') {
+        return fail(409, 'ORDER_KIT_NOT_SHIPPABLE', '이미 발송한 키트입니다.')
+      }
+      if (kit.beforeRefundDeadline) {
+        return fail(
+          409,
+          'ORDER_KIT_NOT_SHIPPABLE',
+          '아직 환불할 수 있는 참가권이라 발송할 수 없습니다(환불 기한: 2026-12-10).',
+        )
+      }
+      kit.kitDeliveryStatus = 'SHIPPING'
+      kit.kitCarrier = body.carrier
+      kit.kitTrackingNumber = body.trackingNumber
+      kit.kitShippedAt = NOW()
+      return HttpResponse.json(
+        {
+          status: 200,
+          message: '키트를 발송 처리했습니다.',
+          data: toItem(kit),
+        },
+        { headers: { 'Set-Cookie': kitCookie(cookies, kit) } },
       )
-    }
-    kit.kitDeliveryStatus = 'SHIPPING'
-    kit.kitCarrier = body.carrier
-    kit.kitTrackingNumber = body.trackingNumber
-    kit.kitShippedAt = NOW()
-    return HttpResponse.json({
-      status: 200,
-      message: '키트를 발송 처리했습니다.',
-      data: toItem(kit),
-    })
-  }),
-  http.put('*/api/v1/order/seller/kits/:orderItemId/shipment', async ({ params, request }) => {
-    const kit = findKit(params.orderItemId)
-    if (!kit) return fail(404, 'ORDER_ITEM_NOT_FOUND', '주문에 없는 상품입니다.')
-    const body = (await request.json().catch(() => ({}))) as {
-      carrier?: string
-      trackingNumber?: string
-    }
-    if (!body.carrier?.trim()) return fail(400, 'INVALID_REQUEST', '택배사를 입력해주세요.')
-    if (!body.trackingNumber?.trim()) {
-      return fail(400, 'INVALID_REQUEST', '송장 번호를 입력해주세요.')
-    }
-    if (kit.kitDeliveryStatus !== 'SHIPPING') {
-      return fail(409, 'ORDER_KIT_NOT_SHIPPABLE', '배송 중인 키트만 송장을 고칠 수 있습니다.')
-    }
-    kit.kitCarrier = body.carrier
-    kit.kitTrackingNumber = body.trackingNumber
-    return HttpResponse.json({ status: 200, message: '송장 번호를 고쳤습니다.', data: toItem(kit) })
-  }),
-  http.post('*/api/v1/order/seller/kits/:orderItemId/delivery', ({ params }) => {
-    const kit = findKit(params.orderItemId)
+    },
+  ),
+  http.put(
+    '*/api/v1/order/seller/kits/:orderItemId/shipment',
+    async ({ params, request, cookies }) => {
+      const kit = findKit(cookies, params.orderItemId)
+      if (!kit) return fail(404, 'ORDER_ITEM_NOT_FOUND', '주문에 없는 상품입니다.')
+      const body = (await request.json().catch(() => ({}))) as {
+        carrier?: string
+        trackingNumber?: string
+      }
+      if (!body.carrier?.trim()) return fail(400, 'INVALID_REQUEST', '택배사를 입력해주세요.')
+      if (!body.trackingNumber?.trim()) {
+        return fail(400, 'INVALID_REQUEST', '송장 번호를 입력해주세요.')
+      }
+      if (kit.kitDeliveryStatus !== 'SHIPPING') {
+        return fail(409, 'ORDER_KIT_NOT_SHIPPABLE', '배송 중인 키트만 송장을 고칠 수 있습니다.')
+      }
+      kit.kitCarrier = body.carrier
+      kit.kitTrackingNumber = body.trackingNumber
+      return HttpResponse.json(
+        { status: 200, message: '송장 번호를 고쳤습니다.', data: toItem(kit) },
+        { headers: { 'Set-Cookie': kitCookie(cookies, kit) } },
+      )
+    },
+  ),
+  http.post('*/api/v1/order/seller/kits/:orderItemId/delivery', ({ params, cookies }) => {
+    const kit = findKit(cookies, params.orderItemId)
     if (!kit) return fail(404, 'ORDER_ITEM_NOT_FOUND', '주문에 없는 상품입니다.')
     if (kit.kitDeliveryStatus !== 'SHIPPING') {
       return fail(409, 'ORDER_KIT_NOT_SHIPPABLE', '아직 발송하지 않은 키트입니다.')
     }
     kit.kitDeliveryStatus = 'DELIVERED'
     kit.kitDeliveredAt = NOW()
-    return HttpResponse.json({
-      status: 200,
-      message: '키트를 배송 완료로 바꿨습니다.',
-      data: toItem(kit),
-    })
+    return HttpResponse.json(
+      {
+        status: 200,
+        message: '키트를 배송 완료로 바꿨습니다.',
+        data: toItem(kit),
+      },
+      { headers: { 'Set-Cookie': kitCookie(cookies, kit) } },
+    )
   }),
 ]
 

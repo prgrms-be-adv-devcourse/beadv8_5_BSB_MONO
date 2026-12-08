@@ -373,6 +373,16 @@ describe('충전 결과 화면 (토스 결제창에서 돌아옴)', () => {
   })
 
   it('가짜 응답 모드에서 잔액 부족 → 충전 → 같은 주문으로 다시 결제까지 이어진다', async () => {
+    let cookie = ''
+    const fetchOriginal = globalThis.fetch
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (...args) => {
+      const response = await fetchOriginal(...args)
+      const walletCookie = response.headers
+        .getSetCookie()
+        .find((value) => value.startsWith('mockWallet='))
+      if (walletCookie) cookie = walletCookie.split(';')[0]
+      return response
+    })
     // 목 잔액 5,000원, 주문 50,000원
     const firstPay = await orderApi.pay(1, KIT_CHOICE).catch((error: unknown) => error)
     expect(firstPay).toBeInstanceOf(ApiError)
@@ -402,7 +412,8 @@ describe('충전 결과 화면 (토스 결제창에서 돌아옴)', () => {
     })
     await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/checkout?orderId=1&charged=1'))
 
-    const secondPay = await orderApi.pay(1, KIT_CHOICE)
+    fetchSpy.mockRestore()
+    const secondPay = await orderApi.pay(1, KIT_CHOICE, { headers: { Cookie: cookie } })
     expect(secondPay.data?.status).toBe('PAID')
   })
 

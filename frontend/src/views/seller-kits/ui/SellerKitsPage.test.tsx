@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resetNavigationMock, server } from '@/shared/testing'
 
@@ -23,6 +23,20 @@ async function tabCount(label: string, count: string) {
 }
 
 describe('SellerKitsPage', () => {
+  beforeEach(() => {
+    let cookie = ''
+    const originalFetch = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const headers = new Headers(init?.headers)
+      if (cookie) headers.set('cookie', cookie)
+      const response = await originalFetch(input, { ...init, headers })
+      const setCookie = response.headers.get('set-cookie')
+      if (setCookie?.startsWith('mockKits=')) cookie = setCookie.split(';')[0]
+      return response
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
   it('키트 목록과 건수를 API로 보여 준다', async () => {
     renderPage()
 

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { clearAccessToken, setAccessToken } from '@/shared/api'
 import { boardHandlers, resetBoardMock, server } from '@/shared/testing'
@@ -33,6 +33,20 @@ function renderPage(postId: number, login: boolean) {
     </QueryClientProvider>,
   )
 }
+
+function useBoardCookies() {
+  const fetchRequest = globalThis.fetch
+  let cookie = ''
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const headers = new Headers(init?.headers)
+    if (cookie) headers.set('Cookie', cookie)
+    const response = await fetchRequest(input, { ...init, headers })
+    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie
+    return response
+  })
+}
+
+afterEach(() => vi.restoreAllMocks())
 
 beforeEach(() => {
   resetBoardMock()
@@ -139,6 +153,7 @@ describe('CommunityPostPage', () => {
   })
 
   it('내 댓글을 지우면 확인창을 거쳐 지워진다', async () => {
+    useBoardCookies()
     const user = userEvent.setup()
     renderPage(1, true)
     await screen.findByText('감사합니다. 내년에도 나갈게요!')
@@ -166,6 +181,7 @@ describe('CommunityPostPage', () => {
   })
 
   it('댓글을 쓰고 등록하면 목록에 보인다', async () => {
+    useBoardCookies()
     const user = userEvent.setup()
     renderPage(1, true)
     await screen.findByText('삭제된 댓글이에요')

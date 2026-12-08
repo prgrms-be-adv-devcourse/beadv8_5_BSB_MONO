@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 
 import type { payoutModel } from '@/shared/api'
+import { getPayoutsResponseMock } from '@/shared/api/generated/payout/payout.msw'
 
 /**
  * 이상 감지 기록 목. 명세 예시에는 대사 불일치 기록만 있어, 종류를 고른 요청은 그 종류만 돌려준다.
@@ -191,7 +192,9 @@ export const payoutHandlers = [
   http.get('*/api/v1/payout/seller/payouts', ({ request }) => {
     const code = new URL(request.url).searchParams.get('code')
     if (!code) return undefined
-    const found = SELLER_PAYOUTS.filter((p) => p.payoutCode === code)
+    const found = [...SELLER_PAYOUTS, ...(getPayoutsResponseMock().data ?? [])].filter(
+      (p) => p.payoutCode === code,
+    )
     if (found.length === 0) {
       return HttpResponse.json(
         { status: 404, message: '정산 내역을 찾을 수 없습니다.', data: null },

@@ -1,10 +1,12 @@
 import { http, HttpResponse } from 'msw'
 
+import { issueMockState, readMockState } from './mock-state'
+
 /**
  * 커뮤니티(게시판) 목. 글 상세·댓글·좋아요는 board-service ApiV1BoardController의 경로와 DTO를 따른다.
  * 목록·검색·신고·관리자 API는 백엔드에 아직 없어 프론트가 정한 경로다.
  * 로그인 여부는 Authorization 헤더로 가른다. 로그인하면 달리는곰의 글(1번)이 「내 글」, 4번이 「신고로 숨겨진 내 글」이다.
- * 상태는 모듈 메모리에 둔다(가짜 응답 모드 전용). 테스트는 resetBoardMock()으로 되돌린다.
+ * 변경 상태는 요청의 쿠키에 둔다(가짜 응답 모드 전용).
  */
 
 type Category = 'FREE' | 'RACE_REVIEW' | 'QUESTION' | 'RUN_TOGETHER'
@@ -202,19 +204,63 @@ const SEED_REPORTS: MockReport[] = [
   },
 ]
 
-let posts = structuredClone(SEED_POSTS)
-let comments = structuredClone(SEED_COMMENTS)
-let reports = structuredClone(SEED_REPORTS)
-let liked = new Set<number>()
-let nextId = 100
+type BoardChange =
+  | { kind: 'post'; id: number; value: MockPost | null }
+  | { kind: 'comment'; id: number; value: MockComment | null }
+  | { kind: 'report'; id: number; value: MockReport }
+  | { kind: 'like'; id: number; value: boolean }
 
-export function resetBoardMock() {
-  posts = structuredClone(SEED_POSTS)
-  comments = structuredClone(SEED_COMMENTS)
-  reports = structuredClone(SEED_REPORTS)
-  liked = new Set()
-  nextId = 100
+type BoardState = ReturnType<typeof boardOf>
+function boardOf(cookies: Record<string, string>) {
+  let posts = structuredClone(SEED_POSTS)
+  const comments = structuredClone(SEED_COMMENTS)
+  const reports = structuredClone(SEED_REPORTS)
+  const liked = new Set<number>()
+  const changes = readMockState<BoardChange[]>(cookies, 'mockBoard', [])
+  for (const change of changes) {
+    if (change.kind === 'post') {
+      posts = posts.filter((p) => p.id !== change.id)
+      if (change.value) posts.unshift(change.value)
+    } else if (change.kind === 'comment') {
+      const index = comments.findIndex((c) => c.id === change.id)
+      if (index >= 0) comments.splice(index, 1)
+      if (change.value) comments.splice(index < 0 ? comments.length : index, 0, change.value)
+    } else if (change.kind === 'report') {
+      const index = reports.findIndex(
+        (r) => r.targetId === change.id && r.targetType === change.value.targetType,
+      )
+      if (index >= 0) reports[index] = change.value
+    } else if (change.value) liked.add(change.id)
+    else liked.delete(change.id)
+  }
+  return {
+    posts,
+    comments,
+    reports,
+    liked,
+    changes,
+    nextId: Math.max(100, ...changes.map((c) => c.id)),
+  }
 }
+
+function save(response: Response, state: BoardState, change: BoardChange) {
+  state.changes = state.changes.filter(
+    (c) =>
+      c.kind !== change.kind ||
+      c.id !== change.id ||
+      (c.kind === 'report' &&
+        change.kind === 'report' &&
+        c.value.targetType !== change.value.targetType),
+  )
+  state.changes.push(change)
+  // shortcut: 쿠키 3.5KB 안에서 최근 변경만 남김, 실제 백엔드가 생기면 제거
+  while (issueMockState('mockBoard', state.changes).length > 3500 && state.changes.length)
+    state.changes.shift()
+  response.headers.set('Set-Cookie', issueMockState('mockBoard', state.changes))
+  return response
+}
+
+export function resetBoardMock() {}
 
 const ok = <T>(message: string, data: T, status = 200) =>
   HttpResponse.json({ status, message, data }, { status })
@@ -229,9 +275,10 @@ const writerOf = (p: { nickname: string; seller?: boolean; withdrawn?: boolean }
   seller: p.seller ?? false,
   withdrawn: p.withdrawn ?? false,
 })
-const commentCount = (postId: number) => (postId === 1 ? comments.length : 0)
+const commentCount = (state: BoardState, postId: number) =>
+  postId === 1 ? state.comments.length : 0
 
-function summary(p: MockPost) {
+function summary(p: MockPost, state: BoardState) {
   return {
     postId: p.id,
     category: p.category,
@@ -240,13 +287,13 @@ function summary(p: MockPost) {
     excerpt: p.content.replace(/\s+/g, ' '),
     writer: writerOf(p),
     createdAt: at(p.minutesAgo),
-    likeCount: p.likes + (liked.has(p.id) ? 1 : 0),
-    commentCount: commentCount(p.id),
+    likeCount: p.likes + (state.liked.has(p.id) ? 1 : 0),
+    commentCount: commentCount(state, p.id),
     thumbnailUrl: p.photos[0] ?? null,
   }
 }
 
-function detail(p: MockPost, request: Request) {
+function detail(p: MockPost, request: Request, state: BoardState) {
   const login = loggedIn(request)
   return {
     postId: p.id,
@@ -258,13 +305,13 @@ function detail(p: MockPost, request: Request) {
     writer: writerOf(p),
     mine: login && Boolean(p.ownedByDemo),
     edited: Boolean(p.edited),
-    likeCount: p.likes + (liked.has(p.id) ? 1 : 0),
-    liked: login && liked.has(p.id),
+    likeCount: p.likes + (state.liked.has(p.id) ? 1 : 0),
+    liked: login && state.liked.has(p.id),
     createdAt: at(p.minutesAgo),
   }
 }
 
-function commentTree(request: Request) {
+function commentTree(request: Request, state: BoardState) {
   const login = loggedIn(request)
   const dto = (c: MockComment, replies: unknown[]) => ({
     commentId: c.id,
@@ -277,32 +324,37 @@ function commentTree(request: Request) {
     createdAt: at(c.minutesAgo),
     replies,
   })
-  return comments
+  return state.comments
     .filter((c) => c.parentId === null)
     .map((root) =>
       dto(
         root,
-        comments.filter((c) => c.parentId === root.id).map((c) => dto(c, [])),
+        state.comments.filter((c) => c.parentId === root.id).map((c) => dto(c, [])),
       ),
     )
 }
 
-const postOf = (id: unknown) => posts.find((p) => p.id === Number(id))
+const postOf = (state: BoardState, id: unknown) => state.posts.find((p) => p.id === Number(id))
 
 export const boardHandlers = [
-  http.get('*/api/v1/board/posts', ({ request }) => {
+  http.get('*/api/v1/board/posts', ({ request, cookies }) => {
+    const state = boardOf(cookies)
     const url = new URL(request.url)
     const category = url.searchParams.get('category')
     const q = (url.searchParams.get('q') ?? '').trim()
     const popular = url.searchParams.get('sort') === 'POPULAR'
-    const found = posts
+    const found = state.posts
       .filter((p) => !p.hidden)
       .filter((p) => !category || p.category === category)
       .filter((p) => !q || p.title.includes(q) || p.content.includes(q))
       .sort((a, b) => (popular ? b.likes - a.likes : a.minutesAgo - b.minutesAgo))
-    return ok('글 목록을 조회했습니다.', found.map(summary))
+    return ok(
+      '글 목록을 조회했습니다.',
+      found.map((post) => summary(post, state)),
+    )
   }),
-  http.post('*/api/v1/board/posts', async ({ request }) => {
+  http.post('*/api/v1/board/posts', async ({ request, cookies }) => {
+    const state = boardOf(cookies)
     if (!loggedIn(request)) return fail(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
     const body = (await request.json()) as {
       category?: Category
@@ -310,9 +362,9 @@ export const boardHandlers = [
       content: string
       fileIds?: number[]
     }
-    nextId += 1
-    posts.unshift({
-      id: nextId,
+    state.nextId += 1
+    state.posts.unshift({
+      id: state.nextId,
       category: body.category ?? 'FREE',
       title: body.title,
       content: body.content,
@@ -322,18 +374,24 @@ export const boardHandlers = [
       ownedByDemo: true,
       photos: (body.fileIds ?? []).map(() => JTBC),
     })
-    return ok('글을 등록했습니다.', { postId: nextId }, 201)
+    return save(ok('글을 등록했습니다.', { postId: state.nextId }, 201), state, {
+      kind: 'post',
+      id: state.nextId,
+      value: state.posts[0],
+    })
   }),
-  http.get('*/api/v1/board/posts/:postId', ({ params, request }) => {
-    const post = postOf(params.postId)
+  http.get('*/api/v1/board/posts/:postId', ({ params, request, cookies }) => {
+    const state = boardOf(cookies)
+    const post = postOf(state, params.postId)
     // 숨겨진 글은 쓴 사람에게만 보인다
     if (!post || (post.hidden && !(loggedIn(request) && post.ownedByDemo))) {
       return fail(404, 'BOARD_POST_NOT_FOUND', '글을 찾을 수 없습니다.')
     }
-    return ok('글을 조회했습니다.', detail(post, request))
+    return ok('글을 조회했습니다.', detail(post, request, state))
   }),
-  http.put('*/api/v1/board/posts/:postId', async ({ params, request }) => {
-    const post = postOf(params.postId)
+  http.put('*/api/v1/board/posts/:postId', async ({ params, request, cookies }) => {
+    const state = boardOf(cookies)
+    const post = postOf(state, params.postId)
     if (!post) return fail(404, 'BOARD_POST_NOT_FOUND', '글을 찾을 수 없습니다.')
     if (post.hidden) return fail(403, 'BOARD_POST_HIDDEN', '신고로 숨겨진 글은 고칠 수 없습니다.')
     const body = (await request.json()) as { category?: Category; title: string; content: string }
@@ -343,56 +401,85 @@ export const boardHandlers = [
       content: body.content,
       edited: true,
     })
-    return ok('글을 수정했습니다.', null)
+    return save(ok('글을 수정했습니다.', null), state, { kind: 'post', id: post.id, value: post })
   }),
-  http.delete('*/api/v1/board/posts/:postId', ({ params }) => {
-    posts = posts.filter((p) => p.id !== Number(params.postId))
-    return ok('글을 삭제했습니다.', null)
+  http.delete('*/api/v1/board/posts/:postId', ({ params, cookies }) => {
+    const state = boardOf(cookies)
+    return save(ok('글을 삭제했습니다.', null), state, {
+      kind: 'post',
+      id: Number(params.postId),
+      value: null,
+    })
   }),
-  http.get('*/api/v1/board/posts/:postId/comments', ({ params, request }) =>
-    ok('댓글을 조회했습니다.', params.postId === '1' ? commentTree(request) : []),
+  http.get('*/api/v1/board/posts/:postId/comments', ({ params, request, cookies }) =>
+    ok('댓글을 조회했습니다.', params.postId === '1' ? commentTree(request, boardOf(cookies)) : []),
   ),
-  http.post('*/api/v1/board/posts/:postId/comments', async ({ request }) => {
+  http.post('*/api/v1/board/posts/:postId/comments', async ({ request, cookies }) => {
+    const state = boardOf(cookies)
     if (!loggedIn(request)) return fail(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
     const body = (await request.json()) as { content: string; parentId?: number }
-    nextId += 1
-    comments.push({
-      id: nextId,
+    state.nextId += 1
+    state.comments.push({
+      id: state.nextId,
       parentId: body.parentId ?? null,
       content: body.content,
       nickname: '달리는곰',
       minutesAgo: 0,
       mine: true,
     })
-    return ok('댓글을 등록했습니다.', { commentId: nextId }, 201)
+    return save(ok('댓글을 등록했습니다.', { commentId: state.nextId }, 201), state, {
+      kind: 'comment',
+      id: state.nextId,
+      value: state.comments.at(-1)!,
+    })
   }),
-  http.put('*/api/v1/board/comments/:commentId', async ({ params, request }) => {
-    const target = comments.find((c) => c.id === Number(params.commentId))
+  http.put('*/api/v1/board/comments/:commentId', async ({ params, request, cookies }) => {
+    const state = boardOf(cookies)
+    const target = state.comments.find((c) => c.id === Number(params.commentId))
     if (!target) return fail(404, 'BOARD_COMMENT_NOT_FOUND', '댓글을 찾을 수 없습니다.')
     target.content = ((await request.json()) as { content: string }).content
     target.edited = true
-    return ok('댓글을 수정했습니다.', null)
+    return save(ok('댓글을 수정했습니다.', null), state, {
+      kind: 'comment',
+      id: target.id,
+      value: target,
+    })
   }),
-  http.delete('*/api/v1/board/comments/:commentId', ({ params }) => {
+  http.delete('*/api/v1/board/comments/:commentId', ({ params, cookies }) => {
+    const state = boardOf(cookies)
     const id = Number(params.commentId)
     // 답글이 달린 댓글은 「삭제된 댓글이에요」로 남기고, 아니면 목록에서 뺀다
-    if (comments.some((c) => c.parentId === id)) {
-      const target = comments.find((c) => c.id === id)
+    if (state.comments.some((c) => c.parentId === id)) {
+      const target = state.comments.find((c) => c.id === id)
       if (target) target.content = null
     } else {
-      comments = comments.filter((c) => c.id !== id)
+      state.comments = state.comments.filter((c) => c.id !== id)
     }
-    return ok('댓글을 삭제했습니다.', null)
+    return save(ok('댓글을 삭제했습니다.', null), state, {
+      kind: 'comment',
+      id,
+      value: state.comments.find((c) => c.id === id) ?? null,
+    })
   }),
-  http.put('*/api/v1/board/posts/:postId/like', ({ params }) => {
-    liked.add(Number(params.postId))
-    const post = postOf(params.postId)
-    return ok('좋아요를 눌렀습니다.', { likeCount: (post?.likes ?? 0) + 1, liked: true })
+  http.put('*/api/v1/board/posts/:postId/like', ({ params, cookies }) => {
+    const state = boardOf(cookies)
+    state.liked.add(Number(params.postId))
+    const post = postOf(state, params.postId)
+    return save(
+      ok('좋아요를 눌렀습니다.', { likeCount: (post?.likes ?? 0) + 1, liked: true }),
+      state,
+      { kind: 'like', id: Number(params.postId), value: true },
+    )
   }),
-  http.delete('*/api/v1/board/posts/:postId/like', ({ params }) => {
-    liked.delete(Number(params.postId))
-    const post = postOf(params.postId)
-    return ok('좋아요를 취소했습니다.', { likeCount: post?.likes ?? 0, liked: false })
+  http.delete('*/api/v1/board/posts/:postId/like', ({ params, cookies }) => {
+    const state = boardOf(cookies)
+    state.liked.delete(Number(params.postId))
+    const post = postOf(state, params.postId)
+    return save(
+      ok('좋아요를 취소했습니다.', { likeCount: post?.likes ?? 0, liked: false }),
+      state,
+      { kind: 'like', id: Number(params.postId), value: false },
+    )
   }),
   // 프론트가 정한 API: 글 신고
   http.post('*/api/v1/board/posts/:postId/report', ({ request }) =>
@@ -401,16 +488,18 @@ export const boardHandlers = [
       : fail(401, 'AUTH_REQUIRED', '로그인이 필요합니다.'),
   ),
   // 프론트가 정한 API: 관리자 신고 관리
-  http.get('*/api/v1/board/admin/reports', () =>
-    ok('신고 목록을 조회했습니다.', {
+  http.get('*/api/v1/board/admin/reports', ({ cookies }) => {
+    const { reports } = boardOf(cookies)
+    return ok('신고 목록을 조회했습니다.', {
       hiddenCount: reports.filter((r) => r.status === 'HIDDEN').length,
       pendingReportCount: 12,
       handledTodayCount: 2 + reports.filter((r) => r.status === 'DELETED').length,
       items: reports,
-    }),
-  ),
-  http.post('*/api/v1/board/admin/reports/:targets/:targetId/:action', ({ params }) => {
-    const target = reports.find(
+    })
+  }),
+  http.post('*/api/v1/board/admin/reports/:targets/:targetId/:action', ({ params, cookies }) => {
+    const state = boardOf(cookies)
+    const target = state.reports.find(
       (r) =>
         `${r.targetType.toLowerCase()}s` === params.targets &&
         r.targetId === Number(params.targetId),
@@ -418,13 +507,18 @@ export const boardHandlers = [
     if (!target) return fail(404, 'BOARD_REPORT_NOT_FOUND', '신고를 찾을 수 없습니다.')
     target.status = params.action === 'restore' ? 'RESTORED' : 'DELETED'
     target.handledAt = new Date().toISOString()
-    return ok('처리했습니다.', null)
+    return save(ok('처리했습니다.', null), state, {
+      kind: 'report',
+      id: target.targetId,
+      value: target,
+    })
   }),
   // 글에 붙은 사진 (file-service)
-  http.get('*/api/v1/file/files', ({ request }) => {
+  http.get('*/api/v1/file/files', ({ request, cookies }) => {
+    const state = boardOf(cookies)
     const url = new URL(request.url)
     if (url.searchParams.get('refType') !== 'BoardPost') return undefined
-    const post = postOf(url.searchParams.get('refId'))
+    const post = postOf(state, url.searchParams.get('refId'))
     return ok(
       '파일 목록을 조회했습니다.',
       (post?.photos ?? []).map((photoUrl, index) => ({ id: index + 1, url: photoUrl })),

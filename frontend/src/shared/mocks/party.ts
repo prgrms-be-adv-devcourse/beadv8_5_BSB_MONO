@@ -1,5 +1,8 @@
 import { http, HttpResponse } from 'msw'
 
+import { issueMockState, readMockState } from './mock-state'
+import { getMockRaces } from './races'
+
 /**
  * 파티 목. 백엔드 파티 API(ApiV1PartyController 등)와 같은 경로 · 모양이다. 명세(openapi)에 아직 없어 손으로 쓴다.
  * 주소 값으로 상태를 고른다.
@@ -47,6 +50,18 @@ function partyDetail(id: number) {
     return { ...base, members: [...base.members, member(4, '주말장거리', false)], memberCount: 4 }
   if (id === 5) return { ...base, memberCount: 1, members: [base.members[0]] }
   return base
+}
+
+/** 시연 중 만든 파티. 버셀처럼 요청마다 서버가 바뀌어도 이어지게 고른 크루 · 대회 · 종목을 쿠키에 둔다 */
+const CREATED_PARTY_ID = 11
+const CREATED_PARTY_COOKIE = 'mockParty'
+type CreatedParty = { crewId: number; raceId: number; raceCourseId: number }
+
+function detailOf(id: number, cookies: Record<string, string>) {
+  const created = readMockState<CreatedParty | null>(cookies, CREATED_PARTY_COOKIE, null)
+  if (id !== CREATED_PARTY_ID || !created) return partyDetail(id)
+  const base = partyDetail(5)
+  return { ...base, ...created, id }
 }
 
 const JOIN_FAILURES: Record<string, [number, string, string, unknown?]> = {
@@ -133,16 +148,38 @@ export const partyHandlers = [
     if (failure) return fail(...(failure as [number, string, string, unknown]))
     return ok(participation(1), 201)
   }),
-  http.post('*/api/v1/order/parties', () =>
-    ok({ party: partyDetail(1), participation: participation(1) }, 201),
-  ),
-  http.post('*/api/v1/order/parties/:partyId/join-link', ({ params }) =>
-    ok(partyDetail(Number(params.partyId))),
+  http.post('*/api/v1/order/parties', async ({ request }) => {
+    const body = (await request.json()) as { crewId?: number; raceCourseId?: number }
+    const raceId = getMockRaces().find(({ detail }) =>
+      detail.courses?.some((course) => course.raceCourseId === body.raceCourseId),
+    )?.detail.raceId
+    // 목록에 없는 종목이면(테스트 · 옛 시안) 예전처럼 정해진 파티 1을 돌려준다
+    if (raceId === undefined || body.crewId === undefined || body.raceCourseId === undefined)
+      return ok({ party: partyDetail(1), participation: participation(1) }, 201)
+    const created: CreatedParty = {
+      crewId: body.crewId,
+      raceId,
+      raceCourseId: body.raceCourseId,
+    }
+    return HttpResponse.json(
+      {
+        status: 201,
+        message: '성공',
+        data: {
+          party: { ...partyDetail(5), ...created, id: CREATED_PARTY_ID },
+          participation: { ...participation(CREATED_PARTY_ID), ...created, memberId: 1 },
+        },
+      },
+      { status: 201, headers: { 'Set-Cookie': issueMockState(CREATED_PARTY_COOKIE, created) } },
+    )
+  }),
+  http.post('*/api/v1/order/parties/:partyId/join-link', ({ params, cookies }) =>
+    ok(detailOf(Number(params.partyId), cookies)),
   ),
   http.post('*/api/v1/order/parties/:partyId/leave', ({ params }) =>
     ok(participation(Number(params.partyId))),
   ),
-  http.post('*/api/v1/order/parties/:partyId/apply', ({ params }) =>
+  http.post('*/api/v1/order/parties/:partyId/apply', ({ params, cookies }) =>
     Number(params.partyId) === 9
       ? fail(409, 'ORDER_PARTY_CREW_SEAT_SHORTAGE', '남은 크루 자리가 모자랍니다.', {
           partyId: 9,
@@ -150,13 +187,13 @@ export const partyHandlers = [
           needed: 6,
           remaining: 4,
         })
-      : ok({ ...partyDetail(Number(params.partyId)), status: 'PAYING' }),
+      : ok({ ...detailOf(Number(params.partyId), cookies), status: 'PAYING' }),
   ),
-  http.get('*/api/v1/order/parties/:partyId', ({ params }) => {
+  http.get('*/api/v1/order/parties/:partyId', ({ params, cookies }) => {
     const id = Number(params.partyId)
     if (id === 403) return fail(403, 'ORDER_PARTY_NOT_MEMBER', '이 파티의 파티원이 아닙니다.')
     if (id === 404) return fail(404, 'ORDER_PARTY_NOT_FOUND', '없는 파티입니다.')
-    return ok(partyDetail(id))
+    return ok(detailOf(id, cookies))
   }),
   http.post('*/api/v1/queue/parties', () => ok({ myRank: 1, ahead: 0, total: 1, canEnter: true })),
   http.get('*/api/v1/queue/parties/races/:raceId/racecourses/:courseId', () =>
