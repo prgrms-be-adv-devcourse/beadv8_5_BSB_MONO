@@ -29,6 +29,13 @@ pitest {
 // Asciidoctor가 REST Docs 스니펫 매크로(operation::[])를 읽도록 쓰는 확장 전용 설정
 val asciidoctorExt: Configuration by configurations.creating
 
+val integrationTest = sourceSets.create("integrationTest") {
+	compileClasspath += sourceSets.main.get().output
+	runtimeClasspath += sourceSets.main.get().output
+}
+configurations[integrationTest.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())
+configurations[integrationTest.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
+
 dependencies {
 	// webmvc, data-jpa, validation, springdoc, querydsl-jpa(테스트는 webmvc-test)는 common이 넘겨 준다 (common/build.gradle.kts)
 	implementation(project(":common"))
@@ -59,6 +66,7 @@ dependencies {
 	testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1") // 패키지 의존 방향 규칙 (PayoutArchitectureTest)
 	testImplementation("org.openjdk.jol:jol-core:0.17") // 대사 비교 방식(집합 · 비트맵)의 메모리 크기 측정 (EntryDifferMemoryTest)
 	testImplementation(testFixtures(project(":common"))) // GlobalConfigTestExecutionListener (테스트마다 EventPublisher 재설정)
+	add(integrationTest.implementationConfigurationName, project(":cash-service"))
 	testImplementation("org.springframework.boot:spring-boot-testcontainers") // @ServiceConnection
 	testImplementation("org.testcontainers:testcontainers-mysql") // 잠금에 기대는 동시성은 진짜 MySQL로 확인한다 (BUK-242)
 
@@ -90,6 +98,32 @@ val snippetsDir = layout.buildDirectory.dir("generated-snippets")
 
 tasks.test {
 	outputs.dir(snippetsDir)
+}
+
+tasks.named<ProcessResources>(integrationTest.processResourcesTaskName) {
+	// 캐시 클래스패스는 지급 재시도 검증에서만 쓴다. 일반 정산 테스트의 Flyway SQL과 섞지 않는다
+	from("src/test/resources") {
+		include("application-test.yaml")
+	}
+	val cashDir = project(":cash-service").layout.projectDirectory
+	from(cashDir.dir("src/main/resources")) {
+		include("application.yaml")
+		into("payout-cash-test")
+	}
+	from(cashDir.dir("src/test/resources")) {
+		include("application-test.yaml")
+		into("payout-cash-test")
+	}
+}
+
+val payoutIntegrationTest = tasks.register<Test>("payoutIntegrationTest") {
+	description = "정산과 캐시의 지급 재시도 계약을 검증한다"
+	testClassesDirs = integrationTest.output.classesDirs
+	classpath = integrationTest.runtimeClasspath
+	shouldRunAfter(tasks.test)
+}
+tasks.check {
+	dependsOn(payoutIntegrationTest)
 }
 
 // 플러그인 기본값(AsciidoctorJ 2.x)은 REST Docs 4의 확장과 메서드 모양이 달라 AbstractMethodError가 난다

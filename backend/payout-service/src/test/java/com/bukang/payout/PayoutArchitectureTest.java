@@ -1,10 +1,14 @@
 package com.bukang.payout;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 
+import com.bukang.payout.app.PayoutBatchUseCase;
+import com.bukang.payout.app.PayoutClaimUseCase;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -45,4 +49,24 @@ class PayoutArchitectureTest {
 	@ArchTest
 	static final ArchRule noDirectRestClientBuilder = noClasses()
 		.should().callMethod(RestClient.class, "builder");
+
+	@ArchTest
+	static final ArchRule claimOrchestratorsHaveNoClassTransaction = noClasses()
+		.that().haveFullyQualifiedName(PayoutClaimUseCase.class.getName())
+		.or().haveFullyQualifiedName(PayoutBatchUseCase.class.getName())
+		.should().beAnnotatedWith(Transactional.class)
+		.orShould().beMetaAnnotatedWith(Transactional.class)
+		.because("가상계좌를 발급하는 동안 입금 확인이 커밋되므로 청구 배치 전체를 트랜잭션으로 묶지 않는다");
+
+	@ArchTest
+	static final ArchRule claimRunHasNoMethodTransaction = noMethods()
+		.that().areDeclaredIn(PayoutClaimUseCase.class).and().haveName("run")
+		.should().beAnnotatedWith(Transactional.class)
+		.orShould().beMetaAnnotatedWith(Transactional.class);
+
+	@ArchTest
+	static final ArchRule batchRunPayHasNoMethodTransaction = noMethods()
+		.that().areDeclaredIn(PayoutBatchUseCase.class).and().haveName("runPay")
+		.should().beAnnotatedWith(Transactional.class)
+		.orShould().beMetaAnnotatedWith(Transactional.class);
 }
