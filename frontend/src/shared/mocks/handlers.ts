@@ -3,29 +3,29 @@ import { http, HttpResponse, type RequestHandler } from 'msw'
 import { getBukangCashAPIMock } from '@/shared/api/generated/cash/cash.msw'
 import {
   getBukangFileAPIMock,
-  getFindByRefMockHandler,
   getFindByRefResponseMock,
 } from '@/shared/api/generated/file/file.msw'
 import {
   getApplyResponseMock,
   getBukangMemberAPIMock,
+  getFindMeResponseMock,
   getLoginResponseMock,
   getReissueResponseMock,
   getSocialJoinResponseMock,
 } from '@/shared/api/generated/member/member.msw'
 import {
   getBukangOrderAPIMock,
-  getCheckoutMockHandler,
   getCheckoutResponseMock,
-  getCreateMockHandler,
   getCreateResponseMock,
-  getFindAdmissionMockHandler,
-  getFindById1MockHandler,
   getFindById1ResponseMock,
   getFindCartMockHandler,
   getFindCartResponseMock,
+  getFindLatestParticipantResponseMock,
   getFindMineMockHandler,
   getFindMineResponseMock,
+  getFindMyTicketsResponseMock,
+  getApplyResponseMock as getParticipationApplyMock,
+  getFindByIdResponseMock as getParticipationMock,
   getPayResponseMock,
   getRemoveItemMockHandler,
   getRemoveItemResponseMock,
@@ -36,10 +36,16 @@ import {
   getFindAdminRacesMockHandler,
   getFindAdminRacesResponseMock,
   getFindMineMockHandler as getFindMyRacesMockHandler,
+  getFindMineResponseMock as getMyRacesResponseMock,
   getSearchMockHandler,
   getSuggestMockHandler,
 } from '@/shared/api/generated/product/product.msw'
-import type { SearchParams } from '@/shared/api/generated/product/product.schemas'
+import type {
+  RaceDetailDto,
+  RaceSaveRequestDto,
+  SearchParams,
+  SellerRaceDto,
+} from '@/shared/api/generated/product/product.schemas'
 
 import { aiHandlers } from './ai'
 import { boardHandlers } from './board'
@@ -64,8 +70,10 @@ import {
   clearMockRefreshCookie,
   issueMockLoginMarkCookie,
   issueMockRefreshCookie,
+  MOCK_LOGIN_MARK_COOKIE_NAME,
   MOCK_REFRESH_COOKIE_NAME,
 } from './mock-session'
+import { clearMockState, issueMockState, readMockState } from './mock-state'
 import { notificationHandlers } from './notifications'
 import { partyHandlers } from './party'
 import { payoutHandlers } from './payout'
@@ -92,20 +100,21 @@ function pathParamCount(handler: RequestHandler): number {
  * 생성된 핸들러보다 앞에 둬서 먼저 걸리게 한다.
  */
 /** 대표 이미지(THUMBNAIL)는 대회 파일에, 소개 이미지(DETAIL)는 종목 파일에 있다. 실제 서버와 같게 나눠 준다. */
-const fileImageHandler = getFindByRefMockHandler(({ request }) => {
+const fileImageHandler = http.get('*/api/v1/file/files', ({ request }) => {
   const example = getFindByRefResponseMock()
   const params = new URL(request.url).searchParams
   const refType = params.get('refType')
+  if (refType !== 'Race' && refType !== 'RaceCourse') return undefined
   const refId = Number(params.get('refId'))
   const isRace = refType === 'Race'
   const image =
     (isRace ? mockImageOfRace(refId) : mockImageOfCourse(refId)) ?? '/mock/races/cookierun.webp'
-  return {
+  return HttpResponse.json({
     ...example,
     data: example.data
       ?.filter((file) => (file.fileType === 'THUMBNAIL') === isRace)
       .map((file) => ({ ...file, refType, refId, url: image })),
-  }
+  })
 })
 
 /**
@@ -143,6 +152,18 @@ function resetTokenInvalid() {
 }
 
 const authHandlers = [
+  http.get('*/api/v1/auth/oauth2/authorize/:provider', ({ request }) => {
+    const next = new URL(request.url).searchParams.get('next') ?? '/'
+    const safeNext =
+      next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/'
+    const headers = withCookies(
+      issueMockRefreshCookie(),
+      issueMockLoginMarkCookie(),
+      clearMockMemberCookie(),
+    )
+    headers.set('Location', `/auth/social/complete?${new URLSearchParams({ next: safeNext })}`)
+    return new HttpResponse(null, { status: 302, headers })
+  }),
   // 가입 때 심은 프로필과 같은 이메일로 로그인하면 방금 가입한 회원이다(내 정보는 그 프로필, 참가권 · 예치금 · 알림은 비어 있음).
   // 그 밖에는(runner1 · 이메일 없음 · 모르는 이메일) 시연용 기존 회원이다.
   http.post('*/api/v1/auth/login', async ({ request, cookies }) => {
@@ -227,6 +248,17 @@ const authHandlers = [
           clearMockRefreshCookie(),
           clearMockLoginMarkCookie(),
           clearMockMemberCookie(),
+          clearMockState('mockProfile'),
+          clearMockState('mockSellerRaces'),
+          clearMockState('mockWallet'),
+          clearMockState('mockFileId'),
+          clearMockState('mockSubmissionId'),
+          clearMockState('mockKits'),
+          clearMockState('mockInquiry'),
+          clearMockState('mockBoard'),
+          clearMockState('mockQueue'),
+          clearMockState('mockOrder'),
+          clearMockState('mockParticipation'),
         ),
       }),
   ),
@@ -246,17 +278,30 @@ function caseOf(referer: string | null) {
  */
 const meHandlers = [
   // 화면 주소에 ?case=pending을 붙이면 판매자 신청이 심사 중인 회원으로 답한다(판매자 권한 없음 · 심사 중 2070:59948)
-  http.get('*/api/v1/member/sellers/me', ({ request }) => {
-    if (caseOf(request.headers.get('referer')) !== 'pending') return undefined
+  http.get('*/api/v1/member/sellers/me', ({ request, cookies }) => {
+    if (
+      !cookies[MOCK_LOGIN_MARK_COOKIE_NAME] &&
+      caseOf(request.headers.get('referer')) !== 'pending'
+    )
+      return undefined
     return HttpResponse.json({
       status: 200,
       message: '판매자 신청을 조회했습니다.',
-      data: { ...getApplyResponseMock().data, status: 'PENDING' },
+      data: {
+        ...getApplyResponseMock().data,
+        status: caseOf(request.headers.get('referer')) === 'pending' ? 'PENDING' : 'APPROVED',
+      },
     })
   }),
   http.get('*/api/v1/member/members/me', ({ cookies }) => {
     const profile = freshMemberOf(cookies)
-    if (!profile) return undefined
+    if (!profile) {
+      const example = getFindMeResponseMock()
+      return HttpResponse.json({
+        ...example,
+        data: { ...example.data, ...readMockState(cookies, 'mockProfile', {}) },
+      })
+    }
     return HttpResponse.json({
       status: 200,
       message: '내 정보를 조회했습니다.',
@@ -265,8 +310,16 @@ const meHandlers = [
   }),
   http.put('*/api/v1/member/members/me', async ({ request, cookies }) => {
     const profile = freshMemberOf(cookies)
-    if (!profile) return undefined
     const body = (await request.json()) as Partial<MockMemberProfile>
+    if (!profile) {
+      const example = getFindMeResponseMock()
+      const previous = readMockState<Partial<MockMemberProfile>>(cookies, 'mockProfile', {})
+      const next = { ...previous, ...body }
+      return HttpResponse.json(
+        { ...example, message: '내 정보를 수정했습니다.', data: { ...example.data, ...next } },
+        { headers: withCookies(issueMockState('mockProfile', next)) },
+      )
+    }
     const next: MockMemberProfile = {
       ...profile,
       name: body.name ?? profile.name,
@@ -354,7 +407,21 @@ const signupHandlers = [
         status: 201,
         // 새 계정이라 잔액은 0원에서 시작한다
         headers: profile
-          ? withCookies(issueMockJoinedCookie(profile), clearMockBalanceCookie())
+          ? withCookies(
+              issueMockJoinedCookie(profile),
+              clearMockBalanceCookie(),
+              clearMockState('mockProfile'),
+              clearMockState('mockSellerRaces'),
+              clearMockState('mockWallet'),
+              clearMockState('mockFileId'),
+              clearMockState('mockSubmissionId'),
+              clearMockState('mockKits'),
+              clearMockState('mockInquiry'),
+              clearMockState('mockBoard'),
+              clearMockState('mockQueue'),
+              clearMockState('mockOrder'),
+              clearMockState('mockParticipation'),
+            )
           : undefined,
       },
     )
@@ -411,6 +478,27 @@ function verificationRequired() {
  */
 const myOrdersHandler = getFindMineMockHandler(({ cookies }) => {
   const example = getFindMineResponseMock()
+  const state = demoParticipation(cookies)
+  if (state?.paid) {
+    const order = demoOrder(state)
+    const row = {
+      id: 9001,
+      createDate: order.createDate,
+      orderNo: order.orderNo,
+      status: 'PAID' as const,
+      totalAmount: order.totalAmount,
+      paymentDueAt: order.paymentDueAt,
+      itemName: order.items[0]?.itemName,
+      itemCount: 1,
+    }
+    return {
+      ...example,
+      data: {
+        ...example.data,
+        orders: [row, ...(freshMemberOf(cookies) ? [] : (example.data?.orders ?? []))],
+      },
+    }
+  }
   // 방금 가입한 회원은 주문이 없다
   if (freshMemberOf(cookies)) {
     return {
@@ -444,59 +532,65 @@ function kstMinutesFromNow(minutes: number): string {
 const MOCK_QUEUE_WAITING_ANSWERS = 2
 const MOCK_ADMISSION_MS = 10 * 60 * 1000
 
-/** (대회, 종목)마다 입장 여부를 물은 횟수와 입장 끝 시각 */
-const mockQueue = new Map<string, { asked: number; endsAt?: number }>()
-
-/** 대기열 줄서기 목: 등록한 뒤 순번을 묻는 횟수 (처음 순번의 앞 인원만큼 줄어들고, 그다음에 입장 가능) */
 const MOCK_QUEUE_AHEAD = 2
 const MOCK_QUEUE_TOTAL = 10
 
-/** (대회, 종목)마다 등록한 줄. polls는 순번을 물은 횟수, entered는 입장 가능이 된 뒤 */
-const mockQueuePosition = new Map<string, { polls: number; entered: boolean }>()
-
-/** 테스트 사이에 키트 발송 · 배송 완료 상태가 넘어가지 않게 처음으로 돌린다. */
-export { resetMockKitsForTesting }
-
-/** 테스트 사이에 대기열 순서가 넘어가지 않게 처음(아무도 줄 서지 않음)으로 돌린다. */
-export function resetMockQueueForTesting() {
-  mockQueue.clear()
-  mockQueuePosition.clear()
+type QueueEntry = { asked: number; endsAt?: number; polls?: number; entered?: boolean }
+type QueueState = Record<string, QueueEntry>
+const queueOf = (cookies: Record<string, string>) =>
+  readMockState<QueueState>(cookies, 'mockQueue', {})
+function queueCookie(state: QueueState) {
+  // shortcut: 쿠키 3.5KB 안에서 최근 대기열만 남김, 실제 백엔드가 생기면 제거
+  while (issueMockState('mockQueue', state).length > 3500 && Object.keys(state).length)
+    delete state[Object.keys(state)[0]]
+  return issueMockState('mockQueue', state)
 }
+
+export { resetMockKitsForTesting }
+export function resetMockQueueForTesting() {}
 
 /**
  * 대기열 입장 상태 목. 차례 기다리기(M05-Q1)를 볼 수 있게 처음 두 번은 기다리는 중으로 답하고,
  * 세 번째에 입장해 10분 뒤 끝난다. 그동안은 같은 끝 시각을 돌려준다. 끝난 뒤 다시 물으면 처음부터 다시 줄을 선다.
  */
-const queueAdmissionHandler = getFindAdmissionMockHandler(({ request }) => {
+const queueAdmissionHandler = http.get('*/api/v1/order/queue/admission', ({ request, cookies }) => {
   const url = new URL(request.url)
   const key = `${url.searchParams.get('raceId')}:${url.searchParams.get('raceCourseId')}`
   const now = Date.now()
-  const saved = mockQueue.get(key)
+  const state = queueOf(cookies)
+  const saved = state[key]
   const expired = saved?.endsAt !== undefined && saved.endsAt <= now
-  const current = saved && !expired ? saved : { asked: 0 }
-  mockQueue.set(key, current)
-  if (current.endsAt === undefined) {
-    // 대기열에서 차례가 온 사람은 기다리지 않고 바로 입장한다. 줄을 서지 않고 물으면 처음 두 번은 기다리는 중이다.
-    const myTurn = mockQueuePosition.get(key)?.entered === true
-    if (!myTurn && current.asked < MOCK_QUEUE_WAITING_ANSWERS) {
-      current.asked += 1
-      return {
+  const current =
+    saved && !expired ? saved : { asked: 0, polls: saved?.polls, entered: saved?.entered }
+  state[key] = current
+  if (
+    current.endsAt === undefined &&
+    !current.entered &&
+    current.asked < MOCK_QUEUE_WAITING_ANSWERS
+  ) {
+    current.asked += 1
+    return HttpResponse.json(
+      {
         status: 200,
         message: '대기열에 입장 중이 아닙니다.',
         data: { admitted: false, admissionEndsAt: null, remainingSeconds: 0 },
-      }
-    }
-    current.endsAt = now + MOCK_ADMISSION_MS
+      },
+      { headers: { 'Set-Cookie': queueCookie(state) } },
+    )
   }
-  return {
-    status: 200,
-    message: '대기열에 입장 중입니다.',
-    data: {
-      admitted: true,
-      admissionEndsAt: toKstDateTime(current.endsAt),
-      remainingSeconds: Math.ceil((current.endsAt - now) / 1000),
+  current.endsAt ??= now + MOCK_ADMISSION_MS
+  return HttpResponse.json(
+    {
+      status: 200,
+      message: '대기열에 입장 중입니다.',
+      data: {
+        admitted: true,
+        admissionEndsAt: toKstDateTime(current.endsAt),
+        remainingSeconds: Math.ceil((current.endsAt - now) / 1000),
+      },
     },
-  }
+    { headers: { 'Set-Cookie': queueCookie(state) } },
+  )
 })
 
 const queueKey = (raceId: unknown, raceCourseId: unknown) => `${raceId}:${raceCourseId}`
@@ -517,42 +611,60 @@ const queueError = (status: number, message: string) =>
  * 줄을 서지 않고 순번을 물으면 404다.
  */
 const queueHandlers = [
-  http.post('*/api/v1/queue', async ({ request }) => {
+  http.post('*/api/v1/queue', async ({ request, cookies }) => {
+    const state = queueOf(cookies)
     const body = (await request.json()) as { raceId?: number; raceCourseId?: number }
     const key = queueKey(body.raceId, body.raceCourseId)
-    const admission = mockQueue.get(key)
+    const admission = state[key]
     const admitted = admission?.endsAt !== undefined && admission.endsAt > Date.now()
-    if (admitted && mockQueuePosition.get(key)?.entered) {
+    if (admitted && state[key]?.entered) {
       return queueError(409, '이미 입장한 회원입니다.')
     }
-    mockQueuePosition.set(key, { polls: 0, entered: false })
-    mockQueue.delete(key)
-    return HttpResponse.json({
-      status: 200,
-      message: '대기열에 등록했습니다.',
-      data: queueStatus(MOCK_QUEUE_AHEAD, false),
-    })
+    state[key] = { asked: 0, polls: 0, entered: false }
+    return HttpResponse.json(
+      {
+        status: 200,
+        message: '대기열에 등록했습니다.',
+        data: queueStatus(MOCK_QUEUE_AHEAD, false),
+      },
+      { headers: { 'Set-Cookie': queueCookie(state) } },
+    )
   }),
-  http.get('*/api/v1/queue/races/:raceId/racecourses/:raceCourseId', ({ params }) => {
+  http.get('*/api/v1/queue/races/:raceId/racecourses/:raceCourseId', ({ params, cookies }) => {
+    const state = queueOf(cookies)
     const key = queueKey(params.raceId, params.raceCourseId)
-    const position = mockQueuePosition.get(key)
-    if (!position) return queueError(404, '대기열에 없는 회원입니다.')
+    const position = state[key]
+    if (!position || position.polls === undefined)
+      return queueError(404, '대기열에 없는 회원입니다.')
     position.polls += 1
     const ahead = MOCK_QUEUE_AHEAD - position.polls
     position.entered = position.entered || ahead < 0
-    return HttpResponse.json({
-      status: 200,
-      message: '대기열 상태를 조회했습니다.',
-      data: queueStatus(Math.max(ahead, 0), position.entered),
-    })
+    return HttpResponse.json(
+      {
+        status: 200,
+        message: '대기열 상태를 조회했습니다.',
+        data: queueStatus(Math.max(ahead, 0), position.entered),
+      },
+      { headers: { 'Set-Cookie': queueCookie(state) } },
+    )
   }),
   // 입장 해제. 입장한 기록(입장 끝 시각 · 입장 가능이 된 줄)을 지워 다시 등록하면 줄 맨 뒤에 선다. 입장 중이 아니어도 200이다
-  http.delete('*/api/v1/queue/races/:raceId/racecourses/:raceCourseId/active', ({ params }) => {
-    const key = queueKey(params.raceId, params.raceCourseId)
-    if (mockQueuePosition.get(key)?.entered) mockQueuePosition.delete(key)
-    mockQueue.delete(key)
-    return HttpResponse.json({ status: 200, message: '입장을 해제했습니다.', data: null })
-  }),
+  http.delete(
+    '*/api/v1/queue/races/:raceId/racecourses/:raceCourseId/active',
+    ({ params, cookies }) => {
+      const state = queueOf(cookies)
+      const key = queueKey(params.raceId, params.raceCourseId)
+      if (state[key]?.entered) delete state[key]
+      else if (state[key]) {
+        state[key].asked = 0
+        delete state[key].endsAt
+      }
+      return HttpResponse.json(
+        { status: 200, message: '입장을 해제했습니다.', data: null },
+        { headers: { 'Set-Cookie': queueCookie(state) } },
+      )
+    },
+  ),
   http.delete('*/api/v1/queue/parties/races/:raceId/racecourses/:raceCourseId/active', () =>
     HttpResponse.json({ status: 200, message: '입장을 해제했습니다.', data: null }),
   ),
@@ -564,12 +676,7 @@ const queueHandlers = [
  * 그래서 진짜 서버처럼 주문을 만들면 결제 대기로, 결제하면 결제 완료로 바꿔 두고 조회는 그 상태대로 돌려준다.
  * 처음에는 결제 완료(내 참가권에 보이는 주문)다.
  */
-let mockOrderAwaitingPayment = false
-
-/** 테스트 사이에 주문 1의 상태가 넘어가지 않게 처음(결제 완료)으로 돌린다. */
-export function resetMockOrderForTesting() {
-  mockOrderAwaitingPayment = false
-}
+export function resetMockOrderForTesting() {}
 
 /**
  * 명세 예시의 주문은 결제 기한이 이미 지난 시각이라 결제 화면이 바로 시간 초과가 된다.
@@ -590,7 +697,167 @@ function openedForMock<T extends { individualOpenAt?: string | null; saleStatus?
   return { ...race, individualOpenAt: kstMinutesFromNow(-24 * 60) }
 }
 
+type SellerRaceChanges = Record<string, Partial<RaceDetailDto>>
+const sellerRaceChanges = (cookies: Record<string, string>) =>
+  readMockState<SellerRaceChanges>(cookies, 'mockSellerRaces', {})
+
+function saveSellerRace(
+  changes: SellerRaceChanges,
+  raceId: number,
+  detail: Partial<RaceDetailDto>,
+) {
+  delete changes[raceId]
+  changes[raceId] = detail
+  // shortcut: 쿠키 3.5KB 안에서 수정한 대회는 최근 항목만 남김, 실제 백엔드가 생기면 제거
+  while (
+    issueMockState('mockSellerRaces', changes).length > 3500 &&
+    Object.keys(changes).length > 1
+  )
+    delete changes[Object.keys(changes)[0]]
+  const cookie = issueMockState('mockSellerRaces', changes)
+  return cookie.length <= 3500 ? cookie : null
+}
+
+function sellerRows(rows: SellerRaceDto[], changes: SellerRaceChanges): SellerRaceDto[] {
+  const result = rows.map((row) => ({ ...row, ...changes[row.raceId ?? 0] }))
+  for (const [id, detail] of Object.entries(changes)) {
+    if (!result.some((row) => row.raceId === Number(id))) {
+      const base = findMockRace(Number(id))?.detail
+      result.push({ ...base, ...detail, raceId: Number(id) })
+    }
+  }
+  return result
+}
+
+function changeSellerRaceStatus(raceId: number, action: string, cookies: Record<string, string>) {
+  const statuses = {
+    open: 'ON_SALE',
+    stop: 'STOPPED',
+    resume: 'ON_SALE',
+    cancel: 'CANCELED',
+  } as const
+  if (!(action in statuses)) return undefined
+  const changes = sellerRaceChanges(cookies)
+  const previous = changes[raceId] ?? {}
+  const race = findMockRace(raceId)?.detail
+  if (!race && !previous.raceId)
+    return HttpResponse.json(
+      { status: 404, message: '대회를 찾을 수 없습니다.', data: null },
+      { status: 404 },
+    )
+  const saleStatus = statuses[action as keyof typeof statuses]
+  const cookie = saveSellerRace(changes, raceId, { ...previous, raceId, saleStatus })
+  if (!cookie)
+    return HttpResponse.json(
+      { status: 400, message: '대회 정보가 너무 깁니다.', data: null },
+      { status: 400 },
+    )
+  return HttpResponse.json(
+    {
+      status: 200,
+      message: '대회 판매 상태를 변경했습니다.',
+      data: {
+        raceId,
+        saleStatus,
+        saleOpenDate: previous.saleOpenDate ?? race?.saleOpenDate,
+        courseIds: (previous.courses ?? race?.courses ?? []).map((course) => course.raceCourseId),
+      },
+    },
+    { headers: { 'Set-Cookie': cookie } },
+  )
+}
+
 const raceHandlers = [
+  http.post('*/api/v1/product/races', async ({ request, cookies }) => {
+    const body = (await request.json()) as RaceSaveRequestDto
+    const changes = sellerRaceChanges(cookies)
+    const raceId = Math.max(100, ...Object.keys(changes).map(Number)) + 1
+    const courses = body.courses.map((course, i) => ({
+      ...course,
+      raceCourseId: raceId * 100 + i + 1,
+      status: 'OPEN' as const,
+    }))
+    const detail: Partial<RaceDetailDto> = {
+      ...body,
+      raceId,
+      courses,
+      saleStatus: 'SCHEDULED',
+      saleOpenDate: (body.crewSaleStartAt ?? body.individualOpenAt).slice(0, 10),
+    }
+    const cookie = saveSellerRace(changes, raceId, detail)
+    if (!cookie)
+      return HttpResponse.json(
+        { status: 400, message: '대회 정보가 너무 깁니다.', data: null },
+        { status: 400 },
+      )
+    return HttpResponse.json(
+      {
+        status: 201,
+        message: '대회를 등록했습니다.',
+        data: {
+          raceId,
+          saleStatus: detail.saleStatus,
+          saleOpenDate: detail.saleOpenDate,
+          courseIds: courses.map((course) => course.raceCourseId),
+        },
+      },
+      { status: 201, headers: { 'Set-Cookie': cookie } },
+    )
+  }),
+  http.put('*/api/v1/product/races/:raceId', async ({ request, params, cookies }) => {
+    const raceId = Number(params.raceId)
+    const changes = sellerRaceChanges(cookies)
+    const previous = { ...findMockRace(raceId)?.detail, ...changes[raceId] }
+    if (!previous.raceId)
+      return HttpResponse.json(
+        { status: 404, message: '대회를 찾을 수 없습니다.', data: null },
+        { status: 404 },
+      )
+    const body = (await request.json()) as RaceSaveRequestDto
+    if (!body.courses) return undefined
+    const courses = body.courses.map((course, i) => ({
+      ...course,
+      raceCourseId: course.courseId ?? previous.courses?.[i]?.raceCourseId ?? raceId * 100 + i + 1,
+      status: 'OPEN' as const,
+    }))
+    const detail = { ...previous, ...body, courses }
+    const cookie = saveSellerRace(changes, raceId, detail)
+    if (!cookie)
+      return HttpResponse.json(
+        { status: 400, message: '대회 정보가 너무 깁니다.', data: null },
+        { status: 400 },
+      )
+    return HttpResponse.json(
+      {
+        status: 200,
+        message: '대회를 수정했습니다.',
+        data: {
+          raceId,
+          saleStatus: detail.saleStatus,
+          saleOpenDate: detail.saleOpenDate,
+          courseIds: courses.map((course) => course.raceCourseId),
+        },
+      },
+      { headers: { 'Set-Cookie': cookie } },
+    )
+  }),
+  http.post('*/api/v1/product/:scope/races/:raceId/:action', ({ params, cookies }) => {
+    if (params.scope !== 'admin') return undefined
+    return changeSellerRaceStatus(Number(params.raceId), String(params.action), cookies)
+  }),
+  http.post('*/api/v1/product/races/:raceId/:action', ({ params, cookies }) =>
+    changeSellerRaceStatus(Number(params.raceId), String(params.action), cookies),
+  ),
+  http.get('*/api/v1/product/races/:raceId/similar', ({ params }) =>
+    HttpResponse.json({
+      status: 200,
+      message: '비슷한 대회를 조회했습니다.',
+      data: getMockRaces()
+        .filter(({ summary }) => summary.raceId !== Number(params.raceId))
+        .slice(0, 4)
+        .map(({ summary }) => summary),
+    }),
+  ),
   // /races/:raceId가 /races/suggestions · /races/mine을 가로채지 않게 고정 경로를 먼저 둔다
   getSuggestMockHandler(({ request }) => {
     const keyword = (new URL(request.url).searchParams.get('keyword') ?? '').trim().toLowerCase()
@@ -626,28 +893,34 @@ const raceHandlers = [
       data: races.map(openedForMock),
     })
   }),
-  getFindMyRacesMockHandler(),
+  getFindMyRacesMockHandler(({ cookies }) => {
+    const example = getMyRacesResponseMock()
+    return { ...example, data: sellerRows(example.data ?? [], sellerRaceChanges(cookies)) }
+  }),
   // 관리자 대회 목록: 상태마다 다른 버튼을 볼 수 있게 판매 예정 · 판매 중 · 판매 중지 대회를 하나씩 준다.
   // 홈 배너 대회 추가 창에 고를 대회가 보이도록 접수 기간은 지금 기준으로 맞추고 이름은 가짜 대회 목록에서 가져온다
-  getFindAdminRacesMockHandler(() => {
+  getFindAdminRacesMockHandler(({ cookies }) => {
     const example = getFindAdminRacesResponseMock()
     const [race] = example.data ?? []
     const statuses = ['SCHEDULED', 'ON_SALE', 'STOPPED'] as const
     const DAY = 24 * 60
     return {
       ...example,
-      data: statuses.map((saleStatus, i) => ({
-        ...race,
-        raceId: i + 1,
-        title: findMockRace(i + 1)?.detail.title ?? race.title,
-        saleStatus,
-        individualOpenAt: kstMinutesFromNow(saleStatus === 'SCHEDULED' ? 5 * DAY : -DAY),
-        applicationCloseAt: kstMinutesFromNow(20 * DAY),
-      })),
+      data: sellerRows(
+        statuses.map((saleStatus, i) => ({
+          ...race,
+          raceId: i + 1,
+          title: findMockRace(i + 1)?.detail.title ?? race.title,
+          saleStatus,
+          individualOpenAt: kstMinutesFromNow(saleStatus === 'SCHEDULED' ? 5 * DAY : -DAY),
+          applicationCloseAt: kstMinutesFromNow(20 * DAY),
+        })),
+        sellerRaceChanges(cookies),
+      ),
     }
   }),
   // 가짜 대회 목록(races.ts)에 있는 대회만 열린다. 없는 번호는 진짜 서버처럼 404, 숫자가 아니면 400
-  http.get('*/api/v1/product/races/:raceId', ({ params }) => {
+  http.get('*/api/v1/product/races/:raceId', ({ params, cookies }) => {
     const raceId = Number(params.raceId)
     if (!Number.isInteger(raceId) || raceId <= 0) {
       return HttpResponse.json(
@@ -656,7 +929,8 @@ const raceHandlers = [
       )
     }
     const race = findMockRace(raceId)
-    if (!race) {
+    const changes = sellerRaceChanges(cookies)[raceId]
+    if (!race && !changes) {
       return HttpResponse.json(
         { status: 404, code: 'RACE_NOT_FOUND', message: '대회를 찾을 수 없습니다.', data: null },
         { status: 404 },
@@ -665,7 +939,7 @@ const raceHandlers = [
     return HttpResponse.json({
       status: 200,
       message: '대회를 조회했습니다.',
-      data: openedForMock(race.detail),
+      data: { ...(race ? openedForMock(race.detail) : {}), ...changes, raceId },
     })
   }),
   // 키트 옵션: 티셔츠는 그 대회 종목의 사이즈 목록과 같은 값, 양말은 220~280. 맞춤 제작이라 stock은 null
@@ -725,17 +999,135 @@ function kitOptionsComplete(raceId: number, ids: number[]) {
   )
 }
 
+type DemoParticipation = {
+  raceId: number
+  raceCourseId: number
+  participant: NonNullable<ReturnType<typeof getParticipationApplyMock>['data']>['participant']
+  paid: boolean
+}
+
+function demoParticipation(cookies: Record<string, string>) {
+  return readMockState<DemoParticipation | null>(cookies, 'mockParticipation', null)
+}
+
+function demoOrder(state: DemoParticipation) {
+  const example = state.paid ? getPayResponseMock() : getCreateResponseMock()
+  const race = findMockRace(state.raceId)
+  const course = race?.detail.courses?.find((c) => c.raceCourseId === state.raceCourseId)
+  const price = course?.price ?? 0
+  return {
+    ...example.data,
+    id: 9001,
+    raceId: state.raceId,
+    totalAmount: price,
+    paymentDueAt: kstMinutesFromNow(10),
+    items: (example.data?.items ?? []).map((item) => ({
+      ...item,
+      id: 9001,
+      participationId: 9001,
+      raceCourseId: state.raceCourseId,
+      itemName: `${race?.detail.title ?? ''} ${course?.name ?? ''}`,
+      unitPrice: price,
+      amount: price,
+    })),
+  }
+}
+
 const orderHandlers = [
   queueAdmissionHandler,
-  getCreateMockHandler(() => {
-    mockOrderAwaitingPayment = true
+  http.post('*/api/v1/order/participations', async ({ request }) => {
+    const body = (await request.json()) as {
+      raceCourseId: number
+      participant: DemoParticipation['participant']
+    }
+    const race =
+      getMockRaces().find((r) =>
+        r.detail.courses?.some((c) => c.raceCourseId === body.raceCourseId),
+      ) ??
+      [findMockRace(100)].find((r) =>
+        r?.detail.courses?.some((c) => c.raceCourseId === body.raceCourseId),
+      )
+    if (!race) return undefined
+    const state: DemoParticipation = {
+      raceId: race.detail.raceId!,
+      raceCourseId: body.raceCourseId,
+      participant: body.participant,
+      paid: false,
+    }
+    if (issueMockState('mockParticipation', state).length > 3500)
+      return HttpResponse.json(
+        { status: 400, message: '참가자 정보가 너무 깁니다.', data: null },
+        { status: 400 },
+      )
+    const example = getParticipationApplyMock()
+    return HttpResponse.json(
+      { ...example, data: { ...example.data, id: 9001, ...state } },
+      { headers: { 'Set-Cookie': issueMockState('mockParticipation', state) } },
+    )
+  }),
+  http.get('*/api/v1/order/participations/me', ({ cookies }) => {
+    const state = demoParticipation(cookies)
+    if (!state) return undefined
+    const race = findMockRace(state.raceId)
+    const course = race?.detail.courses?.find((c) => c.raceCourseId === state.raceCourseId)
+    const example = getFindMyTicketsResponseMock()
+    const ticket = {
+      ...example.data?.tickets?.[0],
+      participationId: 9001,
+      raceId: state.raceId,
+      raceCourseId: state.raceCourseId,
+      raceName: race?.detail.title,
+      courseName: course?.name,
+      raceDate: race?.detail.raceDate,
+      refundDeadline: race?.detail.refundDeadline,
+      participantName: state.participant?.name,
+      participationType: 'INDIVIDUAL' as const,
+      status: state.paid ? ('CONFIRMED' as const) : ('PENDING' as const),
+      orderId: state.paid ? 9001 : null,
+      orderItemId: state.paid ? 9001 : null,
+      orderStatus: state.paid ? ('PAID' as const) : null,
+      orderItemStatus: state.paid ? ('PAID' as const) : null,
+      partyId: null,
+      crewId: null,
+      partyStatus: null,
+      leaderMemberId: null,
+      leaderNickname: null,
+    }
+    return HttpResponse.json({
+      ...example,
+      data: { ...example.data, tickets: [ticket, ...(example.data?.tickets ?? [])] },
+    })
+  }),
+  http.get('*/api/v1/order/participations/latest-participant', ({ cookies }) => {
+    const state = demoParticipation(cookies)
+    if (!state) return undefined
+    return HttpResponse.json({ ...getFindLatestParticipantResponseMock(), data: state.participant })
+  }),
+  http.get('*/api/v1/order/participations/:participationId', ({ cookies, params }) => {
+    const state = demoParticipation(cookies)
+    if (!state || params.participationId !== '9001') return undefined
+    const example = getParticipationMock()
+    return HttpResponse.json({
+      ...example,
+      data: { ...example.data, id: 9001, ...state, status: state.paid ? 'CONFIRMED' : 'PENDING' },
+    })
+  }),
+  http.post('*/api/v1/order/orders', async ({ cookies, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { participationId?: number }
+    const state = demoParticipation(cookies)
+    if (state && body.participationId === 9001)
+      return HttpResponse.json({ ...getCreateResponseMock(), data: demoOrder(state) })
     const example = getCreateResponseMock()
-    return { ...example, data: { ...example.data, paymentDueAt: kstMinutesFromNow(10) } }
+    return HttpResponse.json(
+      { ...example, data: { ...example.data, paymentDueAt: kstMinutesFromNow(10) } },
+      { headers: { 'Set-Cookie': issueMockState('mockOrder', true) } },
+    )
   }),
-  getCheckoutMockHandler(() => {
-    mockOrderAwaitingPayment = true
-    return getCheckoutResponseMock()
-  }),
+  http.post('*/api/v1/order/cart/checkout', () =>
+    HttpResponse.json(getCheckoutResponseMock(), {
+      headers: { 'Set-Cookie': issueMockState('mockOrder', true) },
+    }),
+  ),
   // 장바구니에는 한 종목만 담긴다. 명세 예시는 두 항목이라, 대회 1의 10K(종목 1) 하나만 남겨 돌려준다.
   getFindCartMockHandler(() => {
     const example = getFindCartResponseMock()
@@ -747,8 +1139,10 @@ const orderHandlers = [
     return { ...example, data: { ...example.data, items: [] } }
   }),
   // 진짜 서버처럼 예치금(wallet.ts)에서 주문 금액을 뺀다. 모자라면 409 ORDER_INSUFFICIENT_BALANCE + 부족 금액
-  http.post('*/api/v1/order/orders/:orderId/payment', async ({ cookies, request }) => {
+  http.post('*/api/v1/order/orders/:orderId/payment', async ({ cookies, request, params }) => {
+    const state = params.orderId === '9001' ? demoParticipation(cookies) : null
     const paid = getPayResponseMock()
+    if (state) paid.data = demoOrder({ ...state, paid: true })
     const body = (await request.json().catch(() => null)) as { kitOptionIds?: number[] } | null
     if (!kitOptionsComplete(paid.data?.raceId ?? 0, body?.kitOptionIds ?? [])) {
       return HttpResponse.json(
@@ -773,13 +1167,30 @@ const orderHandlers = [
         { status: 409 },
       )
     }
-    mockOrderAwaitingPayment = false
-    return HttpResponse.json(paid, { headers: balanceCookieHeaders(cookies, next) })
+    const headers = new Headers(balanceCookieHeaders(cookies, next))
+    headers.append('Set-Cookie', clearMockState('mockOrder'))
+    if (state)
+      headers.append('Set-Cookie', issueMockState('mockParticipation', { ...state, paid: true }))
+    return HttpResponse.json(paid, { headers })
   }),
-  getFindById1MockHandler(() => {
-    if (!mockOrderAwaitingPayment) return getFindById1ResponseMock()
+  http.get('*/api/v1/order/orders/:orderId', ({ cookies, params }) => {
+    const state = params.orderId === '9001' ? demoParticipation(cookies) : null
+    if (state) return HttpResponse.json({ ...getFindById1ResponseMock(), data: demoOrder(state) })
+    if (params.orderId === '9000')
+      return HttpResponse.json({
+        ...getFindById1ResponseMock(),
+        data: {
+          ...demoOrder({ raceId: 2, raceCourseId: 11, participant: undefined, paid: true }),
+          id: 9000,
+        },
+      })
+    if (!readMockState(cookies, 'mockOrder', false))
+      return HttpResponse.json(getFindById1ResponseMock())
     const example = getCreateResponseMock()
-    return { ...example, data: { ...example.data, paymentDueAt: kstMinutesFromNow(10) } }
+    return HttpResponse.json({
+      ...example,
+      data: { ...example.data, paymentDueAt: kstMinutesFromNow(10) },
+    })
   }),
 ]
 

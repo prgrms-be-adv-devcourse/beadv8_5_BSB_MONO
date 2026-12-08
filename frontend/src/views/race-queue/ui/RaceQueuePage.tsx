@@ -24,19 +24,18 @@ import {
 import { useQueueProgress } from '../model/use-queue-progress'
 import { useQueueTracking } from '../model/use-queue-tracking'
 
-// 피그마 V2 · 대기열 A안(확정) · 나가기 확인 / M05-Q2 대기열 · 내 차례
-// 같은 주소에서 입장 여부에 따라 두 화면을 바꿔 그린다.
+// 피그마 V2 · 대기열 A안(확정) · 나가기 확인
 // 들어오면 대기열에 등록하고(useQueuePosition) 차례가 올 때까지 순번을 짧은 간격마다 다시 묻는다.
-// 차례가 오면 주문 서비스에 입장 확인을 묻고, 입장하면 내 차례 화면(M05-Q2)을 최소 1.5초 보여 준 뒤 신청서(M05)로 넘어간다.
+// 차례가 오면 주문 서비스에 입장 확인을 묻고, 입장하면 버튼 없이 바로 신청서(M05)로 넘어간다.
+// 넘어가는 동안에는 기다리는 화면을 그대로 둔다.
+// 옛 내 차례 화면(M05-Q2)은 피그마 Archived 페이지로 옮겼고, 시안 미리보기(?preview=admitted)에서만 그린다.
 // 서버가 바로 입장시키면 이 화면을 거치지 않고 대회 상세에서 신청서로 간다(useEnterQueue).
-// 내 차례 화면의 남은 시간은 시안 미리보기에서만 그린다. 실제 남은 시간은 신청서 위쪽 띠에서 보여 준다.
+// 남은 시간은 신청서 위쪽 띠에서 보여 준다.
 // 남은 시간은 신청서에서 1초씩 줄여 가고, 0이 되면 입장 시간 만료 화면(M07-1)으로 간다.
 // A안은 대기 인원과 내 순서 숫자를 보이지 않는다. 오른쪽 위 X를 누르면 나가기 확인 창이 뜨고, 나가면 대회 상세로 간다.
 // 상단 timer bar 띠는 이 화면에 없다(신청서 M05부터).
 // 96px 그림도 시안처럼 선을 2px로 둔다. 아이콘은 24 격자라 96px에서는 0.5가 2px이다.
 const BIG_ICON_STROKE = 0.5
-// 내 차례 화면을 보여 주는 최소 시간. 화면이 깜빡이지 않게 이 시간이 지난 뒤에 신청서로 넘어간다.
-const ADMITTED_HOLD_MS = 1500
 
 export function RaceQueuePage({
   raceId,
@@ -79,13 +78,11 @@ export function RaceQueuePage({
   const [leaving, setLeaving] = useState(false)
   const applyHref = `/races/${raceId}/apply?option=${encodeURIComponent(optionId)}` as const
 
-  // 차례가 오면 내 차례 화면을 최소 시간 보여 준 뒤 신청서로 자동으로 넘어간다 (시안 미리보기는 머문다)
+  // 차례가 오면 바로 신청서로 넘어간다 (시안 미리보기는 내 차례 화면에 머문다)
   const admitted = remaining !== null
   useQueueTracking(raceId, admitted, !preview)
   useEffect(() => {
-    if (!admitted || preview) return
-    const timeout = setTimeout(() => router.replace(applyHref), ADMITTED_HOLD_MS)
-    return () => clearTimeout(timeout)
+    if (admitted && !preview) router.replace(applyHref)
   }, [admitted, preview, applyHref, router])
 
   // 대기열에 등록하지 못했다. 입장 확인은 묻지 않고 이유를 안내한다
@@ -93,7 +90,7 @@ export function RaceQueuePage({
   const notice = skippedNotice(queue.skippedStatus ?? 0)
   const progress = useQueueProgress(queue.rank)
   // 기다리는 화면은 시안처럼 제목 줄 없이 오른쪽 위 닫기(X)만 둔다
-  const waiting = !blocked && !(queue.failed && remaining === null) && !admitted
+  const waiting = !blocked && !(queue.failed && remaining === null) && !(admitted && preview)
 
   return (
     <>
@@ -141,7 +138,7 @@ export function RaceQueuePage({
             }
           />
         </>
-      ) : admitted ? (
+      ) : admitted && preview ? (
         <>
           <main className="flex flex-1 flex-col items-center gap-8 px-4 pt-(--layout-content-start) pb-6">
             <h1 className="text-center text-title2 text-text-primary">

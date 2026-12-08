@@ -64,6 +64,8 @@ type RaceSeed = {
   fixed?: { raceDate: string; individualOpenAt: string; applicationCloseAt: string }
   /** 등록한 지 며칠 됐는지 (최신 등록순 정렬용) */
   registeredDaysAgo: number
+  /** 크루 예매(파티 만들기)를 받는 대회. 개인 예매 이틀 전부터 접수 마감까지 열고, 종목마다 크루 전용 자리를 둔다 */
+  crewSale?: boolean
   image: string
   courses: CourseSeed[]
 }
@@ -112,6 +114,7 @@ const RACE_SEEDS: RaceSeed[] = [
     location: '광화문광장',
     sido: '서울특별시',
     sigungu: '종로구',
+    crewSale: true,
     raceInDays: 25,
     closeInDays: 18,
     openInDays: -3,
@@ -211,6 +214,13 @@ const RACE_SEEDS: RaceSeed[] = [
   },
 ]
 
+const PARTY_RACE: RaceSeed = {
+  ...RACE_SEEDS[1],
+  id: 100,
+  title: '크루 함께 달리기',
+  courses: [{ ...RACE_SEEDS[1].courses[0], id: 2 }],
+}
+
 type MockRace = {
   detail: Detail
   summary: RaceSummaryDto
@@ -228,8 +238,8 @@ function build(seed: RaceSeed, now: number): MockRace {
     raceDate: kstAt(seed.raceInDays, 8, now),
     saleStatus: seed.openInDays > 0 && !seed.fixed ? ('SCHEDULED' as const) : ('ON_SALE' as const),
     saleOpenDate: kstAt(seed.openInDays, 0, now).slice(0, 10),
-    crewSaleStartAt: null,
-    crewSaleEndAt: null,
+    crewSaleStartAt: seed.crewSale ? kstAt(seed.openInDays - 2, 9, now) : null,
+    crewSaleEndAt: seed.crewSale ? kstAt(seed.closeInDays, seed.closeHour ?? 18, now) : null,
     individualOpenAt: kstAt(seed.openInDays, 9, now),
     applicationCloseAt: kstAt(seed.closeInDays, seed.closeHour ?? 18, now),
     ...seed.fixed,
@@ -274,9 +284,9 @@ function build(seed: RaceSeed, now: number): MockRace {
       ...{ recordCertRequired: course.id === 1 },
       tshirtSizeOption: ['S', 'M', 'L', 'XL'],
       status: course.remaining > 0 ? 'OPEN' : 'SOLD_OUT',
-      crewQuota: 0,
+      crewQuota: seed.crewSale ? 200 : 0,
       individualQuota: course.quota,
-      crewRemaining: 0,
+      crewRemaining: seed.crewSale ? 150 : 0,
       individualRemaining: course.remaining,
     })),
   }
@@ -295,12 +305,15 @@ export function getMockRaces(now: number = Date.now()): MockRace[] {
 }
 
 export function findMockRace(raceId: number, now: number = Date.now()): MockRace | undefined {
-  return getMockRaces(now).find((race) => race.detail.raceId === raceId)
+  return raceId === PARTY_RACE.id
+    ? build(PARTY_RACE, now)
+    : getMockRaces(now).find((race) => race.detail.raceId === raceId)
 }
 
 /** 대회 ID로 그 대회의 대표 이미지 (없으면 undefined) */
 export function mockImageOfRace(raceId: number): string | undefined {
-  return RACE_SEEDS.find((race) => race.id === raceId)?.image
+  return (raceId === PARTY_RACE.id ? PARTY_RACE : RACE_SEEDS.find((race) => race.id === raceId))
+    ?.image
 }
 
 /** 종목 ID로 그 종목이 속한 대회의 이미지 (없으면 undefined) */

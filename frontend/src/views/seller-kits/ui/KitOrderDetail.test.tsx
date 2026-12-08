@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { resetNavigationMock, server } from '@/shared/testing'
 import { ToastProvider } from '@/shared/ui'
@@ -72,6 +72,16 @@ describe('키트 주문 상세 창', () => {
   })
 
   it('택배사와 송장 번호를 넣어 보내면 창이 닫히고 배송 중으로 옮겨진다', async () => {
+    let cookie = ''
+    const originalFetch = globalThis.fetch
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const headers = new Headers(init?.headers)
+      if (cookie) headers.set('cookie', cookie)
+      const response = await originalFetch(input, { ...init, headers })
+      const setCookie = response.headers.get('set-cookie')
+      if (setCookie?.startsWith('mockKits=')) cookie = setCookie.split(';')[0]
+      return response
+    })
     const user = userEvent.setup()
     renderPage()
     const panel = await openDetail(user, 'OD-20261004-0101')
@@ -83,6 +93,7 @@ describe('키트 주문 상세 창', () => {
     expect(await screen.findByText('1건을 배송 중으로 바꿨어요')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(await screen.findByRole('tab', { name: '배송 중2' })).toBeInTheDocument()
+    fetchSpy.mockRestore()
   })
 
   it('서버가 발송을 거절하면 창 안에 서버 문구를 보여 주고 창을 닫지 않는다', async () => {

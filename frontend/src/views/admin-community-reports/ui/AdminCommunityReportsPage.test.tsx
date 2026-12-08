@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { boardHandlers, resetBoardMock, server } from '@/shared/testing'
 import { ToastProvider } from '@/shared/ui'
@@ -25,6 +25,20 @@ function renderPage() {
   )
 }
 
+function useBoardCookies() {
+  const fetchRequest = globalThis.fetch
+  let cookie = ''
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const headers = new Headers(init?.headers)
+    if (cookie) headers.set('Cookie', cookie)
+    const response = await fetchRequest(input, { ...init, headers })
+    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie
+    return response
+  })
+}
+
+afterEach(() => vi.restoreAllMocks())
+
 beforeEach(() => {
   resetBoardMock()
   server.use(...boardHandlers)
@@ -41,6 +55,7 @@ describe('AdminCommunityReportsPage', () => {
   })
 
   it('줄을 고르고 되살리면 상태가 「되살림」으로 바뀌고 처리 버튼 대신 처리 결과가 보인다', async () => {
+    useBoardCookies()
     const user = userEvent.setup()
     renderPage()
     await screen.findByRole('table', { name: '숨겨진 글 · 댓글' })
@@ -57,6 +72,7 @@ describe('AdminCommunityReportsPage', () => {
   })
 
   it('지우기를 누르면 상태가 「지움」으로 바뀐다', async () => {
+    useBoardCookies()
     const user = userEvent.setup()
     renderPage()
     await screen.findByRole('table', { name: '숨겨진 글 · 댓글' })
