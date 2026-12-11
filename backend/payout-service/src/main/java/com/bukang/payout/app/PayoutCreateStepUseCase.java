@@ -91,10 +91,16 @@ public class PayoutCreateStepUseCase {
 		// 줄이 정산 내역 ID를 가리켜야 하므로 먼저 저장한다. 금액은 0으로 들어가고, 아래에서 더한 금액은
 		// 같은 트랜잭션 안에서 UPDATE된다 (다음 조회 전 자동 flush나 커밋 때. @Version도 그때 오른다)
 		save(payout);
+		recordAndInsertFinalPayoutItems(payout, source.entries(), createDate);
+		payoutLedgerUseCase.deductAdvanceAndSettle(payout, now);
+		payoutHoldUseCase.holdNew(payout, source.hasPayoutAccount(), now);
+	}
+
+	private void recordAndInsertFinalPayoutItems(Payout payout, SoldCourses entries, LocalDate createDate) {
 		// 참가권 줄은 items에 붙이지 않고 금액만 더하며 JDBC로 일괄 저장한다 (BUK-252)
-		// 줄을 다 만든 뒤 한 번에 넘기면 10만 장에 40만 줄을 커밋까지 들고 있어, BATCH_SIZE만큼 모이면 쓰고 비운다
+		// 모든 줄을 메모리에 쌓지 않도록 배치 크기에 도달하면 저장하고 버퍼를 비운다
 		List<PayoutItem> lines = new ArrayList<>(PayoutItemBatchInsert.BATCH_SIZE);
-		source.entries().forEachEntry(entry -> {
+		entries.forEachEntry(entry -> {
 			lines.addAll(payout.addItemForBatchInsert(entry.orderItemId(), entry.raceCourseId(), entry.price(),
 				TwoStagePayoutCalculator.FEE_RATE, createDate));
 			if (lines.size() >= PayoutItemBatchInsert.BATCH_SIZE) {
@@ -102,8 +108,6 @@ public class PayoutCreateStepUseCase {
 			}
 		});
 		insertAndClear(lines);
-		payoutLedgerUseCase.deductAdvanceAndSettle(payout, now);
-		payoutHoldUseCase.holdNew(payout, source.hasPayoutAccount(), now);
 	}
 
 	private void insertAndClear(List<PayoutItem> lines) {
