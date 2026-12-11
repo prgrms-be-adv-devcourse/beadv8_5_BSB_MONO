@@ -45,6 +45,7 @@ const KIND_CATEGORY: Record<string, NoticeCategory> = {
   PARTY_PAYMENT_DEADLINE: 'payment',
   CREW_JOINED: 'crew',
   PARTY_INVITED: 'crew',
+  PARTY_JOINED: 'crew',
   KIT_SHIPMENT_REQUIRED: 'seller',
   KIT_TRACKING_STOPPED: 'seller',
   PAYOUT_HELD: 'seller',
@@ -65,6 +66,8 @@ export function categoryOf(notice: Notice): NoticeCategory | undefined {
 const KIND_ACTION: Record<string, string> = {
   // 파티 초대는 링크로 합류 화면에 간다 (BUK-182). 묶음 문구 「크루 보러 가기」와 맞지 않는다
   PARTY_INVITED: '파티 합류하기',
+  // 파티장에게 가는 합류 알림은 파티 화면으로 간다 (CRU-171)
+  PARTY_JOINED: '파티 보러 가기',
   PAYOUT_HELD: '보류 사유 보기',
   PAYOUT_CLAIM_REQUESTED: '정산 내역 보기',
   KIT_TRACKING_STOPPED: '송장 번호 확인하기',
