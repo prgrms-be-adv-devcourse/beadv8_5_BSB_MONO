@@ -54,6 +54,8 @@ public class WalletCharge extends BaseIdAndTime {
 	// 신규 계정 고액 충전 검토 대상 표시 (정책 4장 2차 2-1). 가입 후 24시간 안에 누적 충전이
 	// 한도를 처음 넘긴 충전 건에만 선다. 충전을 막지는 않는다
 	private boolean reviewFlagged;
+	// 30분 넘게 결과를 몰라 슬랙으로 알린 시각. 알리지 않았으면 null이다
+	private LocalDateTime unresolvedAlertedAt;
 
 	public WalletCharge(Wallet wallet, long amount, String pgProvider, String idempotencyKey) {
 		this.wallet = wallet;

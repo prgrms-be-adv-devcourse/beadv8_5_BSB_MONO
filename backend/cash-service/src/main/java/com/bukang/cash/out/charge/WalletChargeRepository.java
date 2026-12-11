@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,6 +28,15 @@ public interface WalletChargeRepository extends JpaRepository<WalletCharge, Long
 	List<WalletCharge> findByStatusAndModifyDateBefore(ChargeStatus status, LocalDateTime threshold);
 
 	boolean existsByWalletAndReviewFlaggedTrue(Wallet wallet);
+
+	List<WalletCharge> findByStatusInAndUnresolvedAlertedAtIsNotNullOrderByUnresolvedAlertedAtAsc(
+		Collection<ChargeStatus> statuses);
+
+	// 재확인은 수정 시각으로 언제부터 멈췄는지 세므로, 엔티티를 고치지 않고 쿼리로 알린 시각만 적는다(수정 시각이 그대로다).
+	// 아직 안 알린 행만 고쳐, 1이 돌아오면 이번에 처음 알리는 것이다
+	@Modifying
+	@Query("update WalletCharge c set c.unresolvedAlertedAt = :now where c.id = :id and c.unresolvedAlertedAt is null")
+	int markUnresolvedAlerted(@Param("id") long id, @Param("now") LocalDateTime now);
 
 	// 처리 중·결과 확인 못 한 충전 금액 합. 지금 확정하려는 주문번호는 빼서 자기 금액을 두 번 세지 않는다
 	@Query("select coalesce(sum(c.amount), 0) from WalletCharge c "
