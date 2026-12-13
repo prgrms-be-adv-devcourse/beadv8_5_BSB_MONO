@@ -9,7 +9,7 @@ public record NotificationSettingRequestDto(
 	@Schema(description = "대회 소식을 받으면 true (지금은 이 칸에 드는 알림이 없음)", example = "true")
 	@NotNull(message = "대회 소식을 받을지 보내주세요.")
 	Boolean raceNews,
-	@Schema(description = "크루 소식(크루 가입, 파티 초대)을 받으면 true", example = "false")
+	@Schema(description = "크루 소식(크루 가입, 파티 초대, 파티 합류)을 받으면 true", example = "false")
 	@NotNull(message = "크루 소식을 받을지 보내주세요.")
 	Boolean crewNews
 ) {

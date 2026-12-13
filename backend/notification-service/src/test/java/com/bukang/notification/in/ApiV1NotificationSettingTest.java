@@ -108,11 +108,12 @@ class ApiV1NotificationSettingTest {
 	}
 
 	@Test
-	@DisplayName("끌 수 있는 종류는 크루 가입과 파티 초대뿐이다")
+	@DisplayName("끌 수 있는 종류는 크루 가입, 파티 초대, 파티 합류뿐이다")
 	void switchableKinds() {
 		assertThat(NotificationKind.values())
 			.filteredOn(kind -> NotificationGroup.of(kind) != NotificationGroup.ALWAYS)
-			.containsExactlyInAnyOrder(NotificationKind.CREW_JOINED, NotificationKind.PARTY_INVITED);
+			.containsExactlyInAnyOrder(NotificationKind.CREW_JOINED, NotificationKind.PARTY_INVITED,
+				NotificationKind.PARTY_JOINED);
 	}
 
 	@Test
@@ -129,6 +130,16 @@ class ApiV1NotificationSettingTest {
 		notificationSettingUseCase.save(ME, true, true);
 		receive(ME, NotificationKind.PARTY_INVITED);
 		assertThat(notificationRepository.count()).isEqualTo(3);
+	}
+
+	@Test
+	@DisplayName("크루 소식을 끈 파티장에게는 파티 합류 알림이 쌓이지 않는다")
+	void partyJoinedOff() {
+		notificationSettingUseCase.save(ME, true, false);
+
+		receive(ME, NotificationKind.PARTY_JOINED);
+
+		assertThat(notificationRepository.count()).isZero();
 	}
 
 	@Test
