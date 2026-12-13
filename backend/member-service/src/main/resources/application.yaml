@@ -187,6 +187,12 @@ member:
       use-code: ${OPENBANKING_USE_CODE:}
       birth-holder-type: ${OPENBANKING_HOLDER_TYPE_BIRTH:}
       business-holder-type: ${OPENBANKING_HOLDER_TYPE_BUSINESS:}
+  # 스토어 입점 사업자 상태 조회 (BusinessStatusProperties, CRC-34). 공공데이터포털 국세청 상태조회. 키 값은 .env에만 둔다
+  # 키가 없으면 운영을 포함해 가짜 조회(항상 정상 사업자)를 쓴다 (BusinessStatusConfig)
+  business-status:
+    base-url: ${NTS_BUSINESS_BASE_URL:https://api.odcloud.kr}
+    service-key: ${NTS_BUSINESS_SERVICE_KEY:}
+    timeout: 3s
   # CRM 광고 수신 거부 링크 (MarketingUnsubscribeProperties, BUK-75, BE-039). 서명 키는 .env에만 둔다
   marketing:
     unsubscribe:
