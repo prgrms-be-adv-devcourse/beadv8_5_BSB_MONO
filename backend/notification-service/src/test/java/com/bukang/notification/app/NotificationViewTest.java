@@ -30,6 +30,7 @@ class NotificationViewTest {
 	void inquiryIcons() {
 		assertThat(NotificationView.icon(NotificationKind.INQUIRY_RECEIVED)).isEqualTo("Inbox");
 		assertThat(NotificationView.icon(NotificationKind.PARTY_INVITED)).isEqualTo("Users");
+		assertThat(NotificationView.icon(NotificationKind.PARTY_JOINED)).isEqualTo("Users");
 		assertThat(NotificationView.icon(NotificationKind.INQUIRY_ANSWERED)).isEqualTo("Bell");
 	}
 
