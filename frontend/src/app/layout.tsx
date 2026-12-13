@@ -4,7 +4,7 @@ import { Barlow_Condensed, Noto_Sans_KR } from 'next/font/google'
 
 import { BASE_OPEN_GRAPH, siteVerification } from '@/shared/config'
 import { ClarityTag, cn, trackingClarityId, trackingGtmId } from '@/shared/lib'
-import { siteUrl } from '@/shared/server-env'
+import { getServerEnv, siteUrl } from '@/shared/server-env'
 
 import { Providers } from './_providers'
 
@@ -38,6 +38,8 @@ export const metadata: Metadata = {
   openGraph: { ...BASE_OPEN_GRAPH, title: SITE_NAME, description: DESCRIPTION, url: '/' },
   twitter: { card: 'summary_large_image' },
   verification: siteVerification(),
+  // 가짜 응답 모드(로컬 · 시안 배포)의 대회는 실제 대회가 아니라서 검색에 남기지 않는다
+  robots: getServerEnv().API_MOCKING === 'on' ? { index: false, follow: false } : undefined,
 }
 
 export const viewport: Viewport = {
