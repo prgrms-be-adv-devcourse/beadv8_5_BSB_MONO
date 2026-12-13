@@ -8,6 +8,10 @@ test('브랜치 이름: 새 팀 키 CRU를 받는다', () => {
   assert.ok(isValidBranch('ci/CRU-1-linear-two-workspaces'))
 })
 
+test('브랜치 이름: Jira 키 CRC를 받는다', () => {
+  assert.ok(isValidBranch('feat/CRC-38-store-seller'))
+})
+
 test('브랜치 이름: 열려 있는 BUK·PRO 브랜치도 계속 받는다', () => {
   assert.ok(isValidBranch('feat/BUK-12-crew-invite-accept'))
   assert.ok(isValidBranch('fix/PRO-3-a'))
@@ -27,4 +31,5 @@ test('안내 문구: 예시를 새 팀 키 CRU로 보여 준다', async () => {
     core: { setFailed: (m) => (message = m), notice() {} },
   })
   assert.match(message, /feat\/CRU-12-crew-invite-accept/)
+  assert.match(message, /feat\/CRC-38-store-seller/)
 })
