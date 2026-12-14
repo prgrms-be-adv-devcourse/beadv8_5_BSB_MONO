@@ -2,6 +2,8 @@ package com.bukang.cash.app.charge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.BDDMockito.willThrow;
@@ -39,6 +41,7 @@ import com.bukang.cash.out.pg.PaymentClient;
 import com.bukang.cash.out.pg.PaymentLookupResult;
 import com.bukang.cash.out.wallet.WalletLedgerRepository;
 import com.bukang.cash.out.wallet.WalletRepository;
+import com.bukang.common.global.notify.SlackNotifier;
 
 // FakePaymentClient(mode=fake)는 항상 성공해서 조회 분기를 확인할 수 없으므로, PaymentClient를 Mockito 목으로 바꾼다
 @SpringBootTest
@@ -65,6 +68,8 @@ class CashChargeReconcileUseCaseTest {
 
 	@MockitoBean
 	private PaymentClient paymentClient;
+	@MockitoBean
+	private SlackNotifier slackNotifier;
 
 	@AfterEach
 	void tearDown() {
@@ -232,6 +237,91 @@ class CashChargeReconcileUseCaseTest {
 		assertThat(charge.getStatus()).isEqualTo(ChargeStatus.IN_PROGRESS);
 		assertBalance(CUSTOMER_ID, 0);
 		verify(paymentClient, never()).lookupByOrderId(anyString());
+	}
+
+	@Test
+	@DisplayName("30분 넘게 결과를 모르는 충전은 슬랙으로 알린다")
+	void alertsSlackWhenUnresolvedOverAlertMinutes() {
+		createCustomerWallet(0);
+		LocalDateTime now = LocalDateTime.now();
+		createCharge("order_1", ChargeStatus.UNCERTAIN, now.minusMinutes(31));
+		given(paymentClient.lookupByOrderId("order_1")).willReturn(PaymentLookupResult.pending());
+
+		cashChargeReconcileUseCase.reconcile(now);
+
+		verify(slackNotifier).sendAfterCommit(contains("order_1"));
+	}
+
+	@Test
+	@DisplayName("알림이 간 충전은 다음 재확인에서 다시 알리지 않는다")
+	void alertsOnlyOncePerCharge() {
+		createCustomerWallet(0);
+		LocalDateTime now = LocalDateTime.now();
+		createCharge("order_1", ChargeStatus.UNCERTAIN, now.minusMinutes(31));
+		given(paymentClient.lookupByOrderId("order_1")).willReturn(PaymentLookupResult.pending());
+
+		cashChargeReconcileUseCase.reconcile(now);
+		cashChargeReconcileUseCase.reconcile(now.plusMinutes(1));
+
+		verify(slackNotifier, times(1)).sendAfterCommit(contains("order_1"));
+	}
+
+	@Test
+	@DisplayName("결과를 모른 지 30분이 안 된 충전은 알리지 않는다 (토스 미정, 우리 서버 오류 모두)")
+	void doesNotAlertBeforeAlertMinutes() {
+		createCustomerWallet(0);
+		LocalDateTime now = LocalDateTime.now();
+		createCharge("order_1", ChargeStatus.UNCERTAIN, now.minusMinutes(29));
+		createCharge("order_2", ChargeStatus.UNCERTAIN, now.minusMinutes(28));
+		given(paymentClient.lookupByOrderId("order_1")).willReturn(PaymentLookupResult.pending());
+		willThrow(new IllegalStateException("예상 못 한 오류")).given(paymentClient).lookupByOrderId("order_2");
+
+		cashChargeReconcileUseCase.reconcile(now);
+
+		verify(slackNotifier, never()).sendAfterCommit(anyString());
+	}
+
+	@Test
+	@DisplayName("재확인하다 우리 서버 오류가 난 충전도 30분이 넘었으면 한 번 알린다")
+	void alertsOnceWhenServerErrorPersistsOverAlertMinutes() {
+		createCustomerWallet(0);
+		LocalDateTime now = LocalDateTime.now();
+		createCharge("order_1", ChargeStatus.UNCERTAIN, now.minusMinutes(31));
+		willThrow(new IllegalStateException("예상 못 한 오류")).given(paymentClient).lookupByOrderId("order_1");
+
+		cashChargeReconcileUseCase.reconcile(now);
+		cashChargeReconcileUseCase.reconcile(now.plusMinutes(1));
+
+		verify(slackNotifier, times(1)).sendAfterCommit(contains("order_1"));
+	}
+
+	@Test
+	@DisplayName("알림이 갔던 충전이 재확인으로 정리되면 슬랙에 정리됐다고 한 번 더 알린다")
+	void notifiesResolvedWhenAlertedChargeIsReconciled() {
+		createCustomerWallet(0);
+		LocalDateTime now = LocalDateTime.now();
+		createCharge("order_1", ChargeStatus.UNCERTAIN, now.minusMinutes(31));
+		given(paymentClient.lookupByOrderId("order_1")).willReturn(PaymentLookupResult.pending());
+		cashChargeReconcileUseCase.reconcile(now);
+		given(paymentClient.lookupByOrderId("order_1"))
+			.willReturn(PaymentLookupResult.completed(new PaymentApprovalResult(10_000, "toss_key_1", null)));
+
+		cashChargeReconcileUseCase.reconcile(now.plusMinutes(1));
+
+		verify(slackNotifier).sendAfterCommit(argThat(text -> text.contains("[충전 정리됨]") && text.contains("order_1")));
+		assertBalance(CUSTOMER_ID, 10_000);
+	}
+
+	@Test
+	@DisplayName("알림이 가지 않았던 충전은 재확인으로 정리돼도 슬랙을 보내지 않는다")
+	void doesNotNotifyResolvedWhenNotAlerted() {
+		createCustomerWallet(0);
+		createCharge("order_1", ChargeStatus.UNCERTAIN, null);
+		given(paymentClient.lookupByOrderId("order_1")).willReturn(PaymentLookupResult.notCompleted());
+
+		cashChargeReconcileUseCase.reconcile(LocalDateTime.now());
+
+		verify(slackNotifier, never()).sendAfterCommit(anyString());
 	}
 
 	// modifyDateOverride가 있으면 저장 뒤 DB 칸을 직접 고쳐 @LastModifiedDate가 "방금"으로 되돌리지 못하게 한다
