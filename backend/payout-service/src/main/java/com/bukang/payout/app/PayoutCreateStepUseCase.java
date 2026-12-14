@@ -98,7 +98,7 @@ public class PayoutCreateStepUseCase {
 
 	private void recordAndInsertFinalPayoutItems(Payout payout, SoldCourses entries, LocalDate createDate) {
 		// 참가권 줄은 items에 붙이지 않고 금액만 더하며 JDBC로 일괄 저장한다 (BUK-252)
-		// 모든 줄을 메모리에 쌓지 않도록 배치 크기에 도달하면 저장하고 버퍼를 비운다
+		// 참가권 10만 장이면 40만 줄이 생성되므로, 모든 줄을 메모리에 쌓지 않도록 배치 크기에 도달하면 저장하고 버퍼를 비운다
 		List<PayoutItem> lines = new ArrayList<>(PayoutItemBatchInsert.BATCH_SIZE);
 		entries.forEachEntry(entry -> {
 			lines.addAll(payout.addItemForBatchInsert(entry.orderItemId(), entry.raceCourseId(), entry.price(),
