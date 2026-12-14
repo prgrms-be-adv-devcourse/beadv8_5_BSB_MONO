@@ -28,6 +28,7 @@ import com.bukang.payout.domain.Payout;
 import com.bukang.payout.domain.PayoutHoldReason;
 import com.bukang.payout.domain.PayoutHoldStatus;
 import com.bukang.payout.domain.PayoutStatus;
+import com.bukang.payout.domain.exception.PayoutHoldConflictException;
 import com.bukang.payout.out.PayoutHoldRepository;
 import com.bukang.payout.out.PayoutRepository;
 import com.bukang.payout.out.PayoutStatusHistoryRepository;
@@ -156,17 +157,18 @@ class PayoutHoldConcurrencyTest {
 	}
 
 	@Test
-	@DisplayName("관리자가 보류 B를 푸는 동안 계좌 등록이 계좌 미등록 보류를 풀면, 남은 보류가 없으므로 지급 예정으로 돌아간다")
-	void adminReleaseAndAccountReleaseOverlapReturnsToScheduled() throws Exception {
+	@DisplayName("같은 보류를 동시에 두 번 풀면 두 번째 요청은 실패하고 첫 해제 기록을 유지한다")
+	void sameHoldCanOnlyBeReleasedOnce() throws Exception {
 		long payoutId = savePayout();
-		hold(payoutId, PayoutHoldReason.정산_계좌_미등록);
-		long holdB = hold(payoutId, PayoutHoldReason.대사_불일치);
+		long holdId = hold(payoutId, PayoutHoldReason.정산_계좌_미등록);
+		LocalDateTime secondReleaseAt = LATER.plusDays(1);
 
 		List<Throwable> errors = runOverlapped(
-			() -> holdUseCase.release(holdB, ADMIN_ID, LATER),
-			() -> holdUseCase.releaseAccountHolds(1, LATER));
+			() -> holdUseCase.release(holdId, ADMIN_ID, LATER),
+			() -> holdUseCase.release(holdId, ADMIN_ID + 1, secondReleaseAt));
 
-		assertThat(errors).isEmpty();
+		assertThat(errors).singleElement().isInstanceOf(PayoutHoldConflictException.class);
+		assertThat(payoutHoldRepository.findById(holdId).orElseThrow().getReleasedAt()).isEqualTo(LATER);
 		assertThat(activeHolds(payoutId)).isZero();
 		assertThat(statusOf(payoutId)).isEqualTo(PayoutStatus.지급_예정);
 	}
