@@ -53,12 +53,11 @@ describe('robots', () => {
     expect(robots.sitemap).toBe('https://crewrun.example/sitemap.xml')
   })
 
-  it('가짜 응답 모드는 모든 주소의 수집을 막는다', async () => {
-    const robots = await loadRobots('on')
-    const rule = [robots.rules].flat()[0]
+  it('가짜 응답 모드도 실제 운영과 같은 규칙을 낸다 (가짜 대회는 화면의 noindex가 막는다)', async () => {
+    const mocked = await loadRobots('on')
+    const real = await loadRobots('off')
 
-    expect(blocked(rule.disallow, '/')).toBe(true)
-    expect(blocked(rule.disallow, '/races/1')).toBe(true)
-    expect(robots.sitemap).toBeUndefined()
+    expect(mocked).toEqual(real)
+    expect(blocked([mocked.rules].flat()[0].disallow, '/races/1')).toBe(false)
   })
 })
