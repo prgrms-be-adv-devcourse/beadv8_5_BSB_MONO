@@ -51,4 +51,11 @@ class PayoutCreateDateTest {
 		assertThat(PayoutCreateDate.firstOf(LocalDate.of(2026, 9, 30))).isEqualTo(LocalDate.of(2026, 10, 1));
 		assertThat(PayoutCreateDate.refundDeadlineFor(LocalDate.of(2026, 10, 1))).isEqualTo(LocalDate.of(2026, 9, 30));
 	}
+
+	@Test
+	@DisplayName("9/30을 포함한 7일 조회 범위의 첫날은 9/24다")
+	void lookbackStartIsFirstDayOfSevenDayRange() {
+		assertThat(PayoutCreateDate.lookbackStart(LocalDate.of(2026, 9, 30)))
+			.isEqualTo(LocalDate.of(2026, 9, 24));
+	}
 }
