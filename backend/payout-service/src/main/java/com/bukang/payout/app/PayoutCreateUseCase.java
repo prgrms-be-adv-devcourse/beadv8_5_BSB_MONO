@@ -53,9 +53,6 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class PayoutCreateUseCase {
-	// 되돌아보기 기간: 어제 정산 생성일부터 7일치. 일주일 안의 장애는 저절로 따라잡는다 (PRO-61)
-	// 정산 대사(PayoutReconcileUseCase)도 같은 기간에서 대상 대회를 고른다
-	static final int LOOKBACK_DAYS = 7;
 	// 실패 기록표 비고 칸 길이 (payout_payout_create_failure.note varchar(255))
 	private static final int NOTE_MAX_LENGTH = 255;
 
@@ -68,14 +65,14 @@ public class PayoutCreateUseCase {
 	private final PayoutCreateFailureUseCase payoutCreateFailureUseCase;
 
 	/**
-	 * today의 배치를 돌린다. 1차 · 최종 모두 어제까지 LOOKBACK_DAYS일 동안 정산 생성일이 된 대회를 보고, 아직 없는 정산 내역만 만든다
+	 * today의 배치를 돌린다. 1차 · 최종 모두 정산 조회 기간에 해당하는 대회에서 아직 없는 정산 내역을 만든다
 	 * 03:00 실행을 놓쳐도(서버 중단, 배포, 실패한 정산 내역) 다음 실행들이 따라잡는다. @Scheduled는 놓친 실행을 다시 돌리지 않는다
 	 */
 	public PayoutCreateResultDto run(LocalDate today, LocalDateTime now) {
 		Counts firstCounts = createFirstPayoutsForRaces(today, now);
 
 		LocalDate toRaceDate = PayoutCreateDate.raceDateFor(today);
-		LocalDate fromRaceDate = lookbackStart(toRaceDate);
+		LocalDate fromRaceDate = PayoutCreateDate.lookbackStart(toRaceDate);
 		Counts finalCounts = createFinalPayoutsForRaces(fromRaceDate, toRaceDate, today, now);
 
 		log.info("정산 생성 배치 완료. 1차 생성 {} · 이미 있음 {} · 실패 {}, 최종(대회일 {} ~ {}) 생성 {} · 이미 있음 {} · 실패 {}",
@@ -85,16 +82,11 @@ public class PayoutCreateUseCase {
 			firstCounts.skipped + finalCounts.skipped, firstCounts.failed + finalCounts.failed);
 	}
 
-	// 되돌아보기 기간의 첫날. 마지막 날(to)을 넣어 LOOKBACK_DAYS일이 되게 한다
-	private static LocalDate lookbackStart(LocalDate to) {
-		return to.minusDays(LOOKBACK_DAYS - 1);
-	}
-
 	// 1차: 환불 마감일이 되돌아보기 기간 안인 대회마다 판매 집계(가격 합 · 장수)로 만든다. 정산 월은 환불 마감일의 달이다
 	// 참가권 목록은 받지 않는다. 대회 하나는 코스 하나라 가격이 하나여서 집계만으로 1차 정산금을 계산할 수 있다 (PRO-214)
 	private Counts createFirstPayoutsForRaces(LocalDate today, LocalDateTime now) {
 		LocalDate toRefundDeadline = PayoutCreateDate.refundDeadlineFor(today);
-		LocalDate fromRefundDeadline = lookbackStart(toRefundDeadline);
+		LocalDate fromRefundDeadline = PayoutCreateDate.lookbackStart(toRefundDeadline);
 
 		Counts counts = new Counts(payoutCreateFailureUseCase, today);
 		List<RaceSchedule> races;
