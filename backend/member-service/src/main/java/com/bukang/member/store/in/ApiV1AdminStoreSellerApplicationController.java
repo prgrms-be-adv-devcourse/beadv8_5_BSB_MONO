@@ -71,7 +71,7 @@ public class ApiV1AdminStoreSellerApplicationController {
 		@ApiResponse(responseCode = "403", description = "관리자가 아님",
 			content = @Content(schema = @Schema(implementation = RsData.class),
 				examples = @ExampleObject(value = StoreSellerApiExamples.NOT_ADMIN))),
-		@ApiResponse(responseCode = "404", description = "헤더의 회원 또는 입점 신청이 없음",
+		@ApiResponse(responseCode = "404", description = "헤더의 회원 또는 입점 신청이 없거나, 신청자가 탈퇴함",
 			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
 				@ExampleObject(name = "입점 신청 없음", value = StoreSellerApiExamples.APPLICATION_NOT_FOUND),
 				@ExampleObject(name = "회원 없음", value = StoreSellerApiExamples.MEMBER_NOT_FOUND)

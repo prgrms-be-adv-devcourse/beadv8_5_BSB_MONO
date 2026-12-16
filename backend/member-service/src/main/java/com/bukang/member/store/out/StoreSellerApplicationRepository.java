@@ -36,4 +36,8 @@ public interface StoreSellerApplicationRepository extends JpaRepository<StoreSel
 	@Query("select a from StoreSellerApplication a where a.memberId = :memberId and a.status = :status")
 	List<StoreSellerApplication> findAllByMemberIdAndStatusForUpdate(@Param("memberId") long memberId,
 		@Param("status") StoreSellerApplicationStatus status);
+
+	// 엔티티를 읽지 않고 회원 ID만 꺼낸다. 엔티티를 먼저 읽으면 뒤에서 잠가 읽어도 옛 상태가 그대로 돌아온다
+	@Query("select a.memberId from StoreSellerApplication a where a.id = :id")
+	Optional<Long> findMemberIdById(@Param("id") long id);
 }

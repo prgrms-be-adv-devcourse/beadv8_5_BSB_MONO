@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.bukang.member.out.MemberRepository;
 import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundException;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
@@ -16,9 +17,14 @@ import lombok.RequiredArgsConstructor;
 @Transactional
 @RequiredArgsConstructor
 public class StoreSellerReviewUseCase {
+	private final MemberRepository memberRepository;
 	private final StoreSellerApplicationRepository applicationRepository;
 
+	// 탈퇴와 같은 순서(회원 → 신청)로 잠근다. 탈퇴한 회원의 신청은 승인하지 않고 404로 답한다
 	public StoreSellerApplication approve(long adminId, long applicationId, LocalDateTime now) {
+		long memberId = applicationRepository.findMemberIdById(applicationId)
+			.orElseThrow(StoreSellerApplicationNotFoundException::new);
+		memberRepository.getActiveForUpdate(memberId);
 		StoreSellerApplication application = findForUpdate(applicationId);
 		application.approve(adminId, now);
 		return application;

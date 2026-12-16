@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -31,6 +32,7 @@ import com.bukang.common.global.exception.BusinessException;
 import com.bukang.common.shared.member.web.MemberIdHeader;
 import com.bukang.member.app.MemberFacade;
 import com.bukang.member.app.SellerFacade;
+import com.bukang.member.domain.Member;
 import com.bukang.member.out.MemberRepository;
 import com.bukang.member.out.SellerRepository;
 import com.bukang.member.out.TermsAgreementRepository;
@@ -183,6 +185,23 @@ class ApiV1StoreSellerReviewTest {
 		storeSeller(999_999L)
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+		assertThat(applicationRepository.findById(applicationId).orElseThrow().getStatus())
+			.isEqualTo(StoreSellerApplicationStatus.PENDING);
+	}
+
+	@Test
+	@DisplayName("신청자가 탈퇴했으면 승인하지 않고 404이며, 내부 조회도 404다")
+	void withdrawnApplicantCannotBeApproved() throws Exception {
+		long applicationId = applyNormal();
+		Member member = memberRepository.findById(memberId).orElseThrow();
+		member.withdraw(LocalDateTime.now());
+		memberRepository.save(member);
+
+		approve(adminId, applicationId)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+		storeSeller(memberId)
+			.andExpect(status().isNotFound());
 		assertThat(applicationRepository.findById(applicationId).orElseThrow().getStatus())
 			.isEqualTo(StoreSellerApplicationStatus.PENDING);
 	}
