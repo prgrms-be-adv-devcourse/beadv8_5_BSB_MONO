@@ -124,15 +124,21 @@ public class StoreDispute extends BaseIdAndTime {
 		this.status = StoreDisputeStatus.SELLER_RESPONDED;
 	}
 
-	// 판단은 한 번만 한다. 환불이면 금액이 결제액 이하여야 하고, 실제 환불 전까지 환불 대기로 둔다
+	// 판단은 한 번만 한다. 환불이면 금액이 결제액 이하여야 하고, 기각에는 환불 금액을 받지 않는다
 	public void decide(long adminId, StoreDisputeDecision decision, Long refundAmount, String reason,
 		LocalDateTime now) {
+		if (decision == null) {
+			throw new IllegalArgumentException("판단은 비울 수 없습니다.");
+		}
 		if (status == StoreDisputeStatus.DECIDED) {
 			throw new StoreDisputeStateConflictException();
 		}
 		boolean refund = decision == StoreDisputeDecision.REFUND;
 		if (refund && (refundAmount == null || refundAmount < 1 || refundAmount > paymentAmount)) {
 			throw new StoreDisputeRefundAmountInvalidException();
+		}
+		if (!refund && refundAmount != null) {
+			throw new StoreDisputeRefundAmountInvalidException("기각 판단에는 환불 금액을 입력할 수 없습니다.");
 		}
 		this.decision = decision;
 		this.refundAmount = refund ? refundAmount : null;
@@ -163,7 +169,7 @@ public class StoreDispute extends BaseIdAndTime {
 	}
 
 	private static List<Long> split(String fileIds) {
-		if (fileIds == null) {
+		if (fileIds == null || fileIds.isBlank()) {
 			return List.of();
 		}
 		return Arrays.stream(fileIds.split(",")).map(Long::valueOf).toList();

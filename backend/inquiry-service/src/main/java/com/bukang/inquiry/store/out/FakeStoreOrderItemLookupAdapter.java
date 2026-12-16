@@ -25,7 +25,7 @@ public class FakeStoreOrderItemLookupAdapter implements StoreOrderItemLookupPort
 
 	@Override
 	public Optional<StoreOrderItem> findOrderItem(long orderItemId) {
-		if (orderItemId < UNIT) {
+		if (orderItemId < UNIT || orderItemId % UNIT == 0) {
 			return Optional.empty();
 		}
 		return Optional.of(new StoreOrderItem(orderItemId / UNIT, orderItemId % UNIT, 30_000L, true, true));

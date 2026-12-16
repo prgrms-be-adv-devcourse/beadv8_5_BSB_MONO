@@ -2,6 +2,7 @@ package com.bukang.inquiry.store.app;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -33,7 +34,10 @@ public class StoreDisputeCommand {
 		try {
 			saved = disputeRepository.saveAndFlush(dispute);
 		} catch (DataIntegrityViolationException exception) {
-			throw new StoreDisputeDuplicateException();
+			if (isDuplicateConstraint(exception)) {
+				throw new StoreDisputeDuplicateException();
+			}
+			throw exception;
 		}
 		eventPublisher.publish(StoreDisputeNotifications.received(saved));
 		return StoreDisputeDto.from(saved);
@@ -64,5 +68,11 @@ public class StoreDisputeCommand {
 
 	private LocalDateTime now() {
 		return LocalDateTime.now(clock);
+	}
+
+	// 다른 무결성 오류(길이·NOT NULL 등)를 중복 접수로 가리지 않도록 유니크 제약 이름만 409로 바꾼다
+	private static boolean isDuplicateConstraint(DataIntegrityViolationException exception) {
+		String message = exception.getMostSpecificCause().getMessage();
+		return message != null && message.toLowerCase(Locale.ROOT).contains("uk_store_dispute_item_type");
 	}
 }

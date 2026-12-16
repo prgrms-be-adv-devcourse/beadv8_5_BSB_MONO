@@ -30,6 +30,9 @@ import com.bukang.inquiry.out.race.FakeRaceSellerAdapter;
 import com.bukang.inquiry.out.race.HttpRaceSellerAdapter;
 import com.bukang.inquiry.out.race.ProductClientConfig;
 import com.bukang.inquiry.out.race.RaceSellerPort;
+import com.bukang.inquiry.store.out.FakeStoreOrderItemLookupAdapter;
+import com.bukang.inquiry.store.out.HttpStoreOrderItemLookupAdapter;
+import com.bukang.inquiry.store.out.StoreOrderItemLookupPort;
 
 /**
  * 회원·상품 서비스 연결이 설정(mode)으로만 켜지는지 확인한다.
@@ -42,7 +45,7 @@ class InquiryAdapterConfigTest {
 			.setConversionService(ApplicationConversionService.getSharedInstance()))
 		.withUserConfiguration(MemberClientConfig.class, ProductClientConfig.class, OrderClientConfig.class,
 			FakeMemberAdminAdapter.class, FakeMemberSellerAdapter.class, FakeMemberNicknamesAdapter.class,
-			FakeRaceSellerAdapter.class, FakeOrderLookupAdapter.class)
+			FakeRaceSellerAdapter.class, FakeOrderLookupAdapter.class, FakeStoreOrderItemLookupAdapter.class)
 		.withPropertyValues("inquiry.clients.timeout=2s", "inquiry.clients.member.base-url=http://localhost:8080",
 			"inquiry.clients.product.base-url=http://localhost:8085",
 			"inquiry.clients.order.base-url=http://localhost:8084");
@@ -74,10 +77,16 @@ class InquiryAdapterConfigTest {
 	@Test
 	@DisplayName("주문 조회: mode가 http면 주문 서비스 어댑터만, fake면 가짜 어댑터만 등록된다")
 	void orderMode() {
-		runner.withPropertyValues("inquiry.clients.order.mode=http").run(context ->
-			assertThat(context).getBean(OrderLookupPort.class).isInstanceOf(HttpOrderLookupAdapter.class));
-		runner.withPropertyValues("inquiry.clients.order.mode=fake").run(context ->
-			assertThat(context).getBean(OrderLookupPort.class).isInstanceOf(FakeOrderLookupAdapter.class));
+		runner.withPropertyValues("inquiry.clients.order.mode=http").run(context -> {
+			assertThat(context).getBean(OrderLookupPort.class).isInstanceOf(HttpOrderLookupAdapter.class);
+			assertThat(context).getBean(StoreOrderItemLookupPort.class)
+				.isInstanceOf(HttpStoreOrderItemLookupAdapter.class);
+		});
+		runner.withPropertyValues("inquiry.clients.order.mode=fake").run(context -> {
+			assertThat(context).getBean(OrderLookupPort.class).isInstanceOf(FakeOrderLookupAdapter.class);
+			assertThat(context).getBean(StoreOrderItemLookupPort.class)
+				.isInstanceOf(FakeStoreOrderItemLookupAdapter.class);
+		});
 	}
 
 	@Test
@@ -88,7 +97,8 @@ class InquiryAdapterConfigTest {
 			.doesNotHaveBean(MemberSellerPort.class)
 			.doesNotHaveBean(MemberNicknamesPort.class)
 			.doesNotHaveBean(RaceSellerPort.class)
-			.doesNotHaveBean(OrderLookupPort.class));
+			.doesNotHaveBean(OrderLookupPort.class)
+			.doesNotHaveBean(StoreOrderItemLookupPort.class));
 	}
 
 	@Test
