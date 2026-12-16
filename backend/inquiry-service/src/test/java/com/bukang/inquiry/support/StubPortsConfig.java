@@ -30,4 +30,9 @@ public class StubPortsConfig {
 	public StubOrderLookupPort stubOrderLookupPort() {
 		return new StubOrderLookupPort();
 	}
+
+	@Bean
+	public StubStoreOrderItemLookupPort stubStoreOrderItemLookupPort() {
+		return new StubStoreOrderItemLookupPort();
+	}
 }
