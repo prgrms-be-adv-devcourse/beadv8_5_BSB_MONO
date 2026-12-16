@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,6 +15,7 @@ import com.bukang.common.shared.member.web.LoginMemberId;
 import com.bukang.member.store.app.StoreSellerFacade;
 import com.bukang.member.store.dto.StoreSellerApplicationDto;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
+import com.bukang.member.store.dto.StoreSellerPayoutAccountChangeRequestDto;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -147,5 +149,42 @@ public class ApiV1StoreSellerApplicationController {
 		return ResponseEntity.ok()
 			.body(RsData.of(HttpStatus.OK, "정산 계좌를 다시 확인했습니다.",
 				storeSellerFacade.recheckPayoutAccount(memberId, applicationId)));
+	}
+
+	@PutMapping("/{applicationId}/payout-account")
+	@Operation(summary = "정산 계좌 바꾸기",
+		description = "내 심사 대기·승인된 신청의 정산 계좌를 바꾸고 예금주를 은행에 다시 확인한다. "
+			+ "예금주가 대표자 또는 상호와 같으면 VERIFIED가 되어 지급 보류가 풀린다. 불일치(MISMATCH)를 푸는 길이다. "
+			+ "확인됨이 아니면 정산 보류 알림을 보낸다. 남의 신청은 없는 신청처럼 404로 답한다.")
+	@ApiResponses({
+		@ApiResponse(responseCode = "200", description = "계좌 바꾸기 성공 (결과는 payoutAccountStatus로 구분)",
+			content = @Content(examples = @ExampleObject(
+				value = StoreSellerApiExamples.PAYOUT_ACCOUNT_CHANGE_SUCCESS))),
+		@ApiResponse(responseCode = "400", description = "입력값 검증 실패 또는 요청 본문 형식 오류",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "입력값 검증 실패", value = StoreSellerApiExamples.PAYOUT_ACCOUNT_INVALID_INPUT),
+				@ExampleObject(name = "요청 본문 형식 오류", value = StoreSellerApiExamples.INVALID_BODY)
+			})),
+		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.LOGIN_REQUIRED))),
+		@ApiResponse(responseCode = "404", description = "신청이 없거나 내 신청이 아님",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.APPLICATION_NOT_FOUND))),
+		@ApiResponse(responseCode = "409", description = "심사 대기·승인된 신청이 아님",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.PAYOUT_ACCOUNT_CHANGE_NOT_ALLOWED))),
+		@ApiResponse(responseCode = "429", description = "정산 계좌 확인 하루 횟수 초과",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.ACCOUNT_VERIFY_TOO_MANY)))
+	})
+	public ResponseEntity<RsData<StoreSellerApplicationDto>> changePayoutAccount(
+		@LoginMemberId long memberId,
+		@PathVariable long applicationId,
+		@Valid @RequestBody StoreSellerPayoutAccountChangeRequestDto request
+	) {
+		return ResponseEntity.ok()
+			.body(RsData.of(HttpStatus.OK, "정산 계좌를 바꿨습니다.",
+				storeSellerFacade.changePayoutAccount(memberId, applicationId, request)));
 	}
 }

@@ -10,6 +10,7 @@ import com.bukang.common.global.crypto.EncryptedStringConverter;
 import com.bukang.common.global.jpa.entity.BaseEntity;
 import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
 import com.bukang.member.store.domain.exception.StoreSellerNotReviewableException;
+import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountChangeNotAllowedException;
 import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountRecheckNotAllowedException;
 
 import jakarta.persistence.Column;
@@ -128,10 +129,25 @@ public class StoreSellerApplication extends BaseEntity {
 		this.payoutAccountCheckedAt = now;
 	}
 
+	// 정산 계좌를 바꾸고 새 확인 결과를 남긴다 (CRC-101). 불일치도 이 길로 풀린다
+	public void changePayoutAccount(String bankCode, String accountNumber, PayoutAccountStatus result,
+		LocalDateTime now) {
+		if (!isOpen()) {
+			throw new StoreSellerPayoutAccountChangeNotAllowedException();
+		}
+		this.payoutBankCode = bankCode;
+		this.payoutAccountNumber = accountNumber;
+		this.payoutAccountStatus = result;
+		this.payoutAccountCheckedAt = now;
+	}
+
+	// 심사 대기이거나 승인된 신청. 정산 계좌를 다시 확인하거나 바꿀 수 있다
+	public boolean isOpen() {
+		return status == StoreSellerApplicationStatus.PENDING || status == StoreSellerApplicationStatus.APPROVED;
+	}
+
 	public boolean isPayoutAccountRecheckable() {
-		boolean open = status == StoreSellerApplicationStatus.PENDING
-			|| status == StoreSellerApplicationStatus.APPROVED;
-		return open && (payoutAccountStatus == PayoutAccountStatus.LOOKUP_FAILED
+		return isOpen() && (payoutAccountStatus == PayoutAccountStatus.LOOKUP_FAILED
 			|| payoutAccountStatus == PayoutAccountStatus.UNVERIFIED);
 	}
 

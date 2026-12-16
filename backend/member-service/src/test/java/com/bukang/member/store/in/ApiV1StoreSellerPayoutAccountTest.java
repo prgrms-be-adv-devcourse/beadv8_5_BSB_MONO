@@ -3,6 +3,7 @@ package com.bukang.member.store.in;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -228,6 +229,63 @@ class ApiV1StoreSellerPayoutAccountTest {
 			.andExpect(jsonPath("$.code").value("SELLER_ACCOUNT_VERIFY_TOO_MANY_REQUESTS"));
 		assertThat(businessChecker.calls()).isZero();
 		assertThat(applicationRepository.count()).isZero();
+	}
+
+	@Test
+	@DisplayName("불일치 계좌를 바꾸면 다시 확인해 확인됨이 되고 지급 보류가 풀린다. 새 계좌로 은행에 묻는다 (CRC-101)")
+	void changeAccountResolvesMismatch() throws Exception {
+		verifier.answer(inquiry -> "다른사람");
+		long applicationId = idOf(apply(memberId));
+		storeSellerFacade.approve(adminId, applicationId);
+
+		verifier.answer(inquiry -> "김러너");
+		changeAccount(memberId, applicationId, "088", "5559994321")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value("정산 계좌를 바꿨습니다."))
+			.andExpect(jsonPath("$.data.payoutAccountStatus").value("VERIFIED"))
+			.andExpect(jsonPath("$.data.bankCode").value("088"))
+			.andExpect(jsonPath("$.data.accountNumberLast4").value("4321"))
+			.andExpect(jsonPath("$.data.accountNumber").doesNotExist());
+
+		storeSeller(memberId)
+			.andExpect(jsonPath("$.data.payable").value(true))
+			.andExpect(jsonPath("$.data.payoutHoldReason").isEmpty());
+		PayoutAccountInquiry last = verifier.inquiries().getLast();
+		assertThat(last.accountNumber()).isEqualTo("5559994321");
+		assertThat(last.bankCode()).isEqualTo("088");
+		assertThat(verifier.transactionActive()).containsOnly(false);
+	}
+
+	@Test
+	@DisplayName("바꾼 계좌도 불일치면 보류 알림을 다시 보내고, 남의 신청은 404, 반려된 신청은 409다 (CRC-101)")
+	void changeAccountGuards() throws Exception {
+		long applicationId = idOf(apply(memberId));
+		long otherId = memberFacade.join(MemberFixture.joinRequest().build(identityStore)).getId();
+
+		changeAccount(otherId, applicationId, "088", "5559994321")
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_SELLER_APPLICATION_NOT_FOUND"));
+
+		verifier.answer(inquiry -> "다른사람");
+		changeAccount(memberId, applicationId, "088", "5559994321")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.payoutAccountStatus").value("MISMATCH"));
+		assertThat(heldNotifications()).hasSize(1);
+
+		storeSellerFacade.reject(adminId, applicationId, "서류 미비");
+		changeAccount(memberId, applicationId, "088", "5559994321")
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("STORE_SELLER_PAYOUT_ACCOUNT_CHANGE_NOT_ALLOWED"));
+		changeAccount(memberId, applicationId, "088", "12")
+			.andExpect(status().isBadRequest());
+	}
+
+	private ResultActions changeAccount(long id, long applicationId, String bankCode, String accountNumber)
+		throws Exception {
+		return mockMvc.perform(put(APPLICATIONS + "/" + applicationId + "/payout-account")
+			.header(MemberIdHeader.NAME, id)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"bankCode\": \"%s\", \"accountNumber\": \"%s\"}".formatted(bankCode, accountNumber)));
 	}
 
 	private List<NotificationRequestedEvent> heldNotifications() {

@@ -367,4 +367,43 @@ final class StoreSellerApiExamples {
 			"data": null
 		}
 		""";
+
+	static final String PAYOUT_ACCOUNT_CHANGE_SUCCESS = """
+		{
+			"status": 200,
+			"message": "정산 계좌를 바꿨습니다.",
+			"data": {
+				"id": 1,
+				"memberId": 7,
+				"status": "APPROVED",
+				"businessStatus": "NORMAL",
+				"businessLookupFailure": null,
+				"businessRecheckable": false,
+				"businessCheckedAt": "2026-12-13T11:05:12",
+				"businessNumber": "123-45-67890",
+				"mailOrderNumber": "2026-서울강남-01234",
+				"businessName": "크루런 스포츠",
+				"representativeName": "김러너",
+				"bankCode": "088",
+				"accountNumberLast4": "4321",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
+				"requestedAt": "2026-12-13T11:05:12",
+				"reviewedAt": "2026-12-16T14:00:00",
+				"rejectReason": null
+			}
+		}
+		""";
+	static final String PAYOUT_ACCOUNT_INVALID_INPUT = """
+		{ "status": 400, "code": "INVALID_REQUEST", "message": "계좌번호는 숫자만 6~16자리로 작성해주세요.", "data": null }
+		""";
+
+	static final String PAYOUT_ACCOUNT_CHANGE_NOT_ALLOWED = """
+		{
+			"status": 409,
+			"code": "STORE_SELLER_PAYOUT_ACCOUNT_CHANGE_NOT_ALLOWED",
+			"message": "심사 대기 중이거나 승인된 신청만 정산 계좌를 바꿀 수 있습니다.",
+			"data": null
+		}
+		""";
 }

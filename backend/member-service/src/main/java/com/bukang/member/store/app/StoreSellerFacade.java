@@ -18,9 +18,11 @@ import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.StoreSellerApplicationStatus;
 import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundException;
 import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
+import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountChangeNotAllowedException;
 import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountRecheckNotAllowedException;
 import com.bukang.member.store.dto.StoreSellerApplicationDto;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
+import com.bukang.member.store.dto.StoreSellerPayoutAccountChangeRequestDto;
 import com.bukang.member.store.dto.StoreSellerStatusDto;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.store.out.business.BusinessStatusChecker;
@@ -85,6 +87,22 @@ public class StoreSellerFacade {
 		}
 		BusinessStatusLookup lookup = businessStatusChecker.check(application.businessNumberDigits());
 		return StoreSellerApplicationDto.from(applyUseCase.recheck(applicationId, lookup, ClockTimes.now(clock)));
+	}
+
+	// 내 진행 중 신청의 정산 계좌를 바꾸고 예금주를 다시 확인한다 (CRC-101). 남의 신청은 404다
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public StoreSellerApplicationDto changePayoutAccount(long memberId, long applicationId,
+		StoreSellerPayoutAccountChangeRequestDto request) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
+		StoreSellerApplication application = applicationRepository.findByIdAndMemberId(applicationId, memberId)
+			.orElseThrow(StoreSellerApplicationNotFoundException::new);
+		if (!application.isOpen()) {
+			throw new StoreSellerPayoutAccountChangeNotAllowedException();
+		}
+		PayoutAccountStatus result = payoutAccountChecker.check(memberId, request.bankCode(), request.accountNumber(),
+			application.getBusinessNumber(), application.getBusinessName(), application.getRepresentativeName());
+		return StoreSellerApplicationDto.from(applyUseCase.changePayoutAccount(applicationId, request.bankCode(),
+			request.accountNumber(), result, ClockTimes.now(clock)));
 	}
 
 	public StoreSellerApplicationDto findMine(long memberId) {

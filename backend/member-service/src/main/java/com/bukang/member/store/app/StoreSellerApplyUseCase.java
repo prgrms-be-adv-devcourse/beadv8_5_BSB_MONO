@@ -65,6 +65,16 @@ public class StoreSellerApplyUseCase {
 		return application;
 	}
 
+	// 잠근 뒤 진행 중인지 다시 본다. 은행에 묻는 사이 반려·탈퇴됐으면 409로 끝난다 (CRC-101)
+	public StoreSellerApplication changePayoutAccount(long applicationId, String bankCode, String accountNumber,
+		PayoutAccountStatus result, LocalDateTime now) {
+		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
+			.orElseThrow(StoreSellerApplicationNotFoundException::new);
+		application.changePayoutAccount(bankCode, accountNumber, result, now);
+		notifyIfPayoutHeld(application);
+		return application;
+	}
+
 	// 계좌가 불일치·조회 실패면 정산이 보류된다고 신청자에게 알린다. 커밋된 뒤에만 보낸다(NotificationKafkaSender)
 	// 부적격으로 끝난 신청은 정산할 일이 없어 알리지 않는다
 	private void notifyIfPayoutHeld(StoreSellerApplication application) {
