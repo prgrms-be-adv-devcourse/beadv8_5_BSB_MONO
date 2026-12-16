@@ -89,11 +89,14 @@ class ApiV1StoreProductInquiryTest extends InquiryTestBase {
 	}
 
 	@Test
-	@DisplayName("없는 상품은 404, 상품 서비스 장애는 503이고 저장하지 않는다")
+	@DisplayName("없는 상품은 404, 상품 ID가 0이면 400, 상품 서비스 장애는 503이고 저장하지 않는다")
 	void productGuards() throws Exception {
 		postAs(BASE + "/store/products/9999/inquiries", ME, json())
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.code").value("INQUIRY_STORE_PRODUCT_NOT_FOUND"));
+		postAs(BASE + "/store/products/0/inquiries", ME, json())
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 		productSellerPort.setUnavailable(true);
 		create(ME).andExpect(status().isServiceUnavailable());
 		assertThat(inquiryRepository.count()).isZero();

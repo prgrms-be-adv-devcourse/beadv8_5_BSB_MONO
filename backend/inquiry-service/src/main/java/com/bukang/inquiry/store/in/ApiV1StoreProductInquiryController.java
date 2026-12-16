@@ -23,6 +23,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 
 @Tag(name = "StoreProductInquiry", description = "스토어 상품 문의 남기기 API. 수정·삭제·답변·조회는 Inquiry API를 쓴다")
@@ -55,7 +56,8 @@ public class ApiV1StoreProductInquiryController {
 	})
 	public ResponseEntity<RsData<InquiryDto>> create(
 		@LoginMemberId long memberId,
-		@Parameter(description = "스토어 상품 ID", example = "300") @PathVariable long productId,
+		@Parameter(description = "스토어 상품 ID", example = "300")
+		@PathVariable @Positive(message = "상품 ID가 올바르지 않습니다.") long productId,
 		@Valid @RequestBody StoreProductInquiryCreateRequestDto request
 	) {
 		return ResponseEntity.status(HttpStatus.CREATED)

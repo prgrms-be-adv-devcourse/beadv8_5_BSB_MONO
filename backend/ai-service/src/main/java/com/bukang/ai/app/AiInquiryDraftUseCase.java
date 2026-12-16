@@ -84,7 +84,8 @@ public class AiInquiryDraftUseCase {
 		"RACE_VENUE", "대회·현장",
 		"KIT_DELIVERY", "기념품·배송",
 		"ETC", "기타",
-		"SELLER_SUPPORT", "판매자 문의");
+		"SELLER_SUPPORT", "판매자 문의",
+		"STORE_PRODUCT", "상품 문의");
 
 	private final ChatClient chatClient;
 	private final MemberRolePort memberRolePort;

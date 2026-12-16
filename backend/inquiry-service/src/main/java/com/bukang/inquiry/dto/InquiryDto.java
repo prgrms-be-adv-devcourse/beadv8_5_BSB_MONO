@@ -15,7 +15,7 @@ public record InquiryDto(
 	@Schema(description = "문의 ID", example = "12") long id,
 	@Schema(description = "대회 ID (판매자 문의는 null)", example = "1", nullable = true) Long raceId,
 	@Schema(description = "주문 ID (판매자 문의는 null)", example = "500", nullable = true) Long orderId,
-	@Schema(description = "스토어 상품 ID (스토어 상품 문의만 채운다)", example = "null", nullable = true) Long productId,
+	@Schema(description = "스토어 상품 ID (스토어 상품 문의만 채운다)", nullable = true) Long productId,
 	@Schema(description = "문의 종류", example = "RACE_VENUE") InquiryType type,
 	@Schema(description = "담당. SELLER 판매자 / ADMIN 관리자", example = "SELLER") InquiryAssignee assignee,
 	@Schema(description = "제목", example = "주차는 어디에 하나요") String title,
