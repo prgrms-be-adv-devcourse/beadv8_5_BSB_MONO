@@ -7,6 +7,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import com.bukang.common.shared.seller.domain.SellerStatus;
+import com.bukang.member.address.out.MemberAddressRepository;
 import com.bukang.member.app.SocialAccountsUnlinkedEvent.Target;
 import com.bukang.member.crew.app.CrewMembershipService;
 import com.bukang.member.domain.Member;
@@ -45,6 +46,7 @@ public class MemberWithdrawUseCase {
 	static final String PAYOUT_LEFT_MESSAGE = "지급되지 않은 정산금이 있어 탈퇴할 수 없습니다. 정산금을 모두 받은 뒤 탈퇴해주세요.";
 
 	private final MemberRepository memberRepository;
+	private final MemberAddressRepository memberAddressRepository;
 	private final SellerRepository sellerRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final CashBalancePort cashBalancePort;
@@ -94,6 +96,8 @@ public class MemberWithdrawUseCase {
 		// 탈퇴 전에 낸 대기 중 판매자 신청은 반려한다. 남겨 두면 관리자가 승인해 탈퇴한 회원이 판매자가 된다 (PRO-217)
 		sellerRepository.findAllByMemberIdAndStatusForUpdate(memberId, SellerStatus.PENDING)
 			.forEach(seller -> seller.rejectByWithdrawal(now));
+		// 배송지(주소록)는 개인정보라 탈퇴하면 지운다. 이미 낸 주문은 배송지를 복사해 두어 영향이 없다 (CRC-38)
+		memberAddressRepository.deleteAllByMemberId(memberId);
 		// 탈퇴한 회원이 크루원 수에 섞이지 않게 모든 크루에서 뺀다
 		crewMembershipService.leaveAllCrews(memberId, now);
 		// 그 회원의 모든 기기 재발급을 막는다. Redis 오류면 예외가 나가 탈퇴도 롤백된다
