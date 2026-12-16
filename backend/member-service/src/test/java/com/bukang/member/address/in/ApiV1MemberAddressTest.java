@@ -8,9 +8,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -209,6 +210,22 @@ class ApiV1MemberAddressTest {
 	}
 
 	@Test
+	@DisplayName("탈퇴한 회원은 배송지 조회·등록 모두 404 MEMBER_NOT_FOUND다")
+	void withdrawnMember() throws Exception {
+		var member = memberRepository.findById(memberId).orElseThrow();
+		member.withdraw(LocalDateTime.now());
+		memberRepository.save(member);
+
+		mockMvc.perform(get(ADDRESSES).header(MemberIdHeader.NAME, memberId))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+		mockMvc.perform(post(ADDRESSES).header(MemberIdHeader.NAME, memberId)
+				.contentType(MediaType.APPLICATION_JSON).content(body("010-1234-5678", false)))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+	}
+
+	@Test
 	@DisplayName("여러 배송지를 동시에 기본으로 지정해도 기본 배송지는 하나다")
 	void concurrentDefault() throws Exception {
 		List<Long> ids = new ArrayList<>();
@@ -239,26 +256,28 @@ class ApiV1MemberAddressTest {
 	// 성공한 요청 수를 돌려준다. 10개 제한 거절만 실패로 세고, 그 밖의 예외(잠금 시간 초과 등)는 테스트를 깨뜨린다
 	private int runTogether(List<Runnable> tasks) throws Exception {
 		ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
-		CountDownLatch start = new CountDownLatch(1);
-		List<Future<Boolean>> futures = new ArrayList<>();
-		for (Runnable task : tasks) {
-			futures.add(pool.submit(() -> {
-				start.await();
-				try {
-					task.run();
-					return true;
-				} catch (MemberAddressLimitExceededException rejected) {
-					return false;
-				}
-			}));
+		CyclicBarrier start = new CyclicBarrier(tasks.size());
+		try {
+			List<Future<Boolean>> futures = new ArrayList<>();
+			for (Runnable task : tasks) {
+				futures.add(pool.submit(() -> {
+					start.await();
+					try {
+						task.run();
+						return true;
+					} catch (MemberAddressLimitExceededException rejected) {
+						return false;
+					}
+				}));
+			}
+			int success = 0;
+			for (Future<Boolean> future : futures) {
+				success += future.get(10, TimeUnit.SECONDS) ? 1 : 0;
+			}
+			return success;
+		} finally {
+			pool.shutdown();
 		}
-		start.countDown();
-		int success = 0;
-		for (Future<Boolean> future : futures) {
-			success += future.get(10, TimeUnit.SECONDS) ? 1 : 0;
-		}
-		pool.shutdown();
-		return success;
 	}
 
 	private long create(long owner, boolean makeDefault) throws Exception {

@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.bukang.member.address.domain.exception.MemberAddressNotFoundException;
 import com.bukang.member.address.dto.MemberAddressDto;
 import com.bukang.member.address.out.MemberAddressRepository;
+import com.bukang.member.domain.exception.MemberNotFoundException;
+import com.bukang.member.out.MemberRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -17,8 +19,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class MemberAddressQuery {
 	private final MemberAddressRepository addressRepository;
+	private final MemberRepository memberRepository;
 
 	public List<MemberAddressDto> findMine(long memberId) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
 		return addressRepository.findAllByMemberIdOrderByDefaultAddressDescIdDesc(memberId).stream()
 			.map(MemberAddressDto::from)
 			.toList();
