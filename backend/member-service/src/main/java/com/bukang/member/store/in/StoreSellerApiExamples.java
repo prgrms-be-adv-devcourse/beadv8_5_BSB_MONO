@@ -23,6 +23,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": null,
 				"rejectReason": null
@@ -48,6 +50,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": null,
 				"rejectReason": null
@@ -73,6 +77,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": null,
 				"rejectReason": null
@@ -98,6 +104,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": null,
 				"rejectReason": null
@@ -123,6 +131,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": null,
 				"rejectReason": null
@@ -149,6 +159,8 @@ final class StoreSellerApiExamples {
 					"representativeName": "김러너",
 					"bankCode": "004",
 					"accountNumberLast4": "0678",
+					"payoutAccountStatus": "VERIFIED",
+					"payoutAccountRecheckable": false,
 					"requestedAt": "2026-12-13T11:05:12",
 					"reviewedAt": null,
 					"rejectReason": null
@@ -220,6 +232,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": "2026-12-16T14:00:00",
 				"rejectReason": null
@@ -245,6 +259,8 @@ final class StoreSellerApiExamples {
 				"representativeName": "김러너",
 				"bankCode": "004",
 				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
 				"requestedAt": "2026-12-13T11:05:12",
 				"reviewedAt": "2026-12-16T14:00:00",
 				"rejectReason": "통신판매업 신고번호를 확인할 수 없습니다."
@@ -278,7 +294,10 @@ final class StoreSellerApiExamples {
 		{
 			"status": 200,
 			"message": "스토어 판매자 상태를 조회했습니다.",
-			"data": { "memberId": 7, "applicationId": 1, "status": "APPROVED", "sellable": true }
+			"data": {
+				"memberId": 7, "applicationId": 1, "status": "APPROVED", "sellable": true,
+				"payoutAccountStatus": "VERIFIED", "payable": true, "payoutHoldReason": null
+			}
 		}
 		""";
 
@@ -286,7 +305,10 @@ final class StoreSellerApiExamples {
 		{
 			"status": 200,
 			"message": "스토어 판매자 상태를 조회했습니다.",
-			"data": { "memberId": 7, "applicationId": 1, "status": "PENDING", "sellable": false }
+			"data": {
+				"memberId": 7, "applicationId": 1, "status": "PENDING", "sellable": false,
+				"payoutAccountStatus": "VERIFIED", "payable": false, "payoutHoldReason": "NOT_STORE_SELLER"
+			}
 		}
 		""";
 
@@ -294,7 +316,55 @@ final class StoreSellerApiExamples {
 		{
 			"status": 200,
 			"message": "스토어 판매자 상태를 조회했습니다.",
-			"data": { "memberId": 7, "applicationId": null, "status": null, "sellable": false }
+			"data": {
+				"memberId": 7, "applicationId": null, "status": null, "sellable": false,
+				"payoutAccountStatus": null, "payable": false, "payoutHoldReason": "NOT_STORE_SELLER"
+			}
+		}
+		""";
+
+	static final String PAYOUT_ACCOUNT_RECHECK_SUCCESS = """
+		{
+			"status": 200,
+			"message": "정산 계좌를 다시 확인했습니다.",
+			"data": {
+				"id": 1,
+				"memberId": 7,
+				"status": "APPROVED",
+				"businessStatus": "NORMAL",
+				"businessLookupFailure": null,
+				"businessRecheckable": false,
+				"businessCheckedAt": "2026-12-13T11:05:12",
+				"businessNumber": "123-45-67890",
+				"mailOrderNumber": "2026-서울강남-01234",
+				"businessName": "크루런 스포츠",
+				"representativeName": "김러너",
+				"bankCode": "004",
+				"accountNumberLast4": "0678",
+				"payoutAccountStatus": "VERIFIED",
+				"payoutAccountRecheckable": false,
+				"requestedAt": "2026-12-13T11:05:12",
+				"reviewedAt": "2026-12-16T14:00:00",
+				"rejectReason": null
+			}
+		}
+		""";
+
+	static final String PAYOUT_ACCOUNT_RECHECK_NOT_ALLOWED = """
+		{
+			"status": 409,
+			"code": "STORE_SELLER_PAYOUT_ACCOUNT_RECHECK_NOT_ALLOWED",
+			"message": "정산 계좌 확인에 실패했거나 확인 전인 진행 중 신청만 다시 확인할 수 있습니다.",
+			"data": null
+		}
+		""";
+
+	static final String ACCOUNT_VERIFY_TOO_MANY = """
+		{
+			"status": 429,
+			"code": "SELLER_ACCOUNT_VERIFY_TOO_MANY_REQUESTS",
+			"message": "계좌 확인은 하루 5번까지 할 수 있어요. 내일 다시 시도해 주세요.",
+			"data": null
 		}
 		""";
 }

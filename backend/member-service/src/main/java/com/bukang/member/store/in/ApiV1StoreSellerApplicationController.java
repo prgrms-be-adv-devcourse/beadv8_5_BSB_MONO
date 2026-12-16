@@ -38,6 +38,7 @@ public class ApiV1StoreSellerApplicationController {
 			+ "대회 판매자도 스토어는 따로 신청한다. 국세청에 사업자 상태를 물어 정상이면 심사 대기(PENDING), "
 			+ "미존재·휴업·폐업이면 심사 없이 끝난 신청(INELIGIBLE)으로 저장한다. "
 			+ "국세청이 답하지 않으면 심사 대기로 두고 조회 실패 코드를 남겨, 재조회 API로 다시 묻게 한다. "
+			+ "정산 계좌 예금주도 은행에 물어 payoutAccountStatus로 남기고, 확인됨이 아니면 정산 보류 알림을 보낸다(신청은 막지 않음). "
 			+ "심사 대기·승인 신청이 있으면 막는다.")
 	@ApiResponses({
 		@ApiResponse(responseCode = "201", description = "신청 성공 (사업자 상태는 businessStatus로 구분)",
@@ -59,7 +60,10 @@ public class ApiV1StoreSellerApplicationController {
 				examples = @ExampleObject(value = StoreSellerApiExamples.MEMBER_NOT_FOUND))),
 		@ApiResponse(responseCode = "409", description = "심사 대기 또는 승인된 스토어 입점 신청이 있음",
 			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreSellerApiExamples.ALREADY_APPLIED)))
+				examples = @ExampleObject(value = StoreSellerApiExamples.ALREADY_APPLIED))),
+		@ApiResponse(responseCode = "429", description = "정산 계좌 확인 하루 횟수 초과",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.ACCOUNT_VERIFY_TOO_MANY)))
 	})
 	public ResponseEntity<RsData<StoreSellerApplicationDto>> apply(
 		@LoginMemberId long memberId,
@@ -112,5 +116,36 @@ public class ApiV1StoreSellerApplicationController {
 		return ResponseEntity.ok()
 			.body(RsData.of(HttpStatus.OK, "사업자 상태를 다시 조회했습니다.",
 				storeSellerFacade.recheckBusiness(memberId, applicationId)));
+	}
+
+	@PostMapping("/{applicationId}/payout-account-check")
+	@Operation(summary = "정산 계좌 재확인",
+		description = "은행 조회에 실패했거나 확인 전인 내 진행 중 신청의 정산 계좌 예금주를 다시 확인한다. "
+			+ "예금주가 대표자 또는 상호와 같으면 VERIFIED, 다르면 MISMATCH, 또 닿지 못하면 LOOKUP_FAILED로 남긴다. "
+			+ "확인됨이 아니면 정산 보류 알림을 보낸다. 남의 신청은 없는 신청처럼 404로 답한다.")
+	@ApiResponses({
+		@ApiResponse(responseCode = "200", description = "재확인 성공 (결과는 payoutAccountStatus로 구분)",
+			content = @Content(examples = @ExampleObject(
+				value = StoreSellerApiExamples.PAYOUT_ACCOUNT_RECHECK_SUCCESS))),
+		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.LOGIN_REQUIRED))),
+		@ApiResponse(responseCode = "404", description = "신청이 없거나 내 신청이 아님",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.APPLICATION_NOT_FOUND))),
+		@ApiResponse(responseCode = "409", description = "조회 실패·확인 전인 진행 중 신청이 아님",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.PAYOUT_ACCOUNT_RECHECK_NOT_ALLOWED))),
+		@ApiResponse(responseCode = "429", description = "정산 계좌 확인 하루 횟수 초과",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreSellerApiExamples.ACCOUNT_VERIFY_TOO_MANY)))
+	})
+	public ResponseEntity<RsData<StoreSellerApplicationDto>> recheckPayoutAccount(
+		@LoginMemberId long memberId,
+		@PathVariable long applicationId
+	) {
+		return ResponseEntity.ok()
+			.body(RsData.of(HttpStatus.OK, "정산 계좌를 다시 확인했습니다.",
+				storeSellerFacade.recheckPayoutAccount(memberId, applicationId)));
 	}
 }

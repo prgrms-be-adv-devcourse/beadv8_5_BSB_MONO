@@ -3,6 +3,7 @@ package com.bukang.member.store.dto;
 import java.time.LocalDateTime;
 
 import com.bukang.member.store.domain.BusinessStatus;
+import com.bukang.member.store.domain.PayoutAccountStatus;
 import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.StoreSellerApplicationStatus;
 
@@ -43,6 +44,11 @@ public record StoreSellerApplicationDto(
 	String bankCode,
 	@Schema(description = "정산 계좌번호 끝 4자리", example = "0678")
 	String accountNumberLast4,
+	@Schema(description = "정산 계좌 확인 상태 (UNVERIFIED 확인 전, VERIFIED 확인됨, MISMATCH 예금주 불일치, "
+		+ "LOOKUP_FAILED 은행 조회 실패). 확인됨이 아니면 정산금 지급이 보류된다", example = "VERIFIED")
+	PayoutAccountStatus payoutAccountStatus,
+	@Schema(description = "정산 계좌를 다시 확인할 수 있으면 true (조회 실패·확인 전인 진행 중 신청)", example = "false")
+	boolean payoutAccountRecheckable,
 	@Schema(description = "신청 시각")
 	LocalDateTime requestedAt,
 	@Schema(description = "승인·반려 시각. 심사 전이면 null")
@@ -66,6 +72,8 @@ public record StoreSellerApplicationDto(
 			application.getRepresentativeName(),
 			application.getPayoutBankCode(),
 			number.substring(Math.max(0, number.length() - 4)),
+			application.getPayoutAccountStatus(),
+			application.isPayoutAccountRecheckable(),
 			application.getRequestedAt(),
 			application.getReviewedAt(),
 			application.getRejectReason()

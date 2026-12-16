@@ -31,7 +31,8 @@ public class InternalV1StoreSellerController {
 
 	@GetMapping("/members/{memberId}/store-seller")
 	@Operation(summary = "회원의 스토어 판매자 상태 조회",
-		description = "상품 서비스가 스토어 상품을 등록·수정할 때마다 불러 판매할 수 있는지 확인한다. "
+		description = "상품 서비스가 스토어 상품을 등록·수정할 때마다 불러 판매할 수 있는지(sellable) 확인한다. "
+			+ "정산 서비스는 지급 전에 불러 정산금을 보낼 수 있는지(payable)와 보류 사유(payoutHoldReason)를 본다. "
 			+ "토큰에 넣지 않고 매번 물어 승인·정지가 바로 반영된다. 대회 판매자 승인은 보지 않는다. "
 			+ "신청한 적이 없으면 applicationId·status가 null이고 sellable이 false다.")
 	@ApiResponses({

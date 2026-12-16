@@ -13,10 +13,12 @@ import com.bukang.member.domain.exception.MemberNotFoundException;
 import com.bukang.member.out.MemberRepository;
 import com.bukang.member.store.domain.BusinessStatus;
 import com.bukang.member.store.domain.BusinessStatusLookup;
+import com.bukang.member.store.domain.PayoutAccountStatus;
 import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.StoreSellerApplicationStatus;
 import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundException;
 import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
+import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountRecheckNotAllowedException;
 import com.bukang.member.store.dto.StoreSellerApplicationDto;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
 import com.bukang.member.store.dto.StoreSellerStatusDto;
@@ -40,14 +42,36 @@ public class StoreSellerFacade {
 	private final BusinessStatusChecker businessStatusChecker;
 	private final AdminVerifyUseCase adminVerifyUseCase;
 	private final StoreSellerReviewUseCase reviewUseCase;
+	private final StoreSellerPayoutAccountChecker payoutAccountChecker;
 
 	// 신청할 수 없는 회원은 국세청에 묻기 전에 막는다. 저장할 때 락을 잡고 한 번 더 확인한다
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StoreSellerApplicationDto apply(long memberId, StoreSellerApplyRequestDto request) {
 		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
 		applyUseCase.requireNoActive(memberId);
+		// 은행 확인이 하루 횟수를 넘으면 429로 끝나므로 국세청보다 먼저 묻는다
+		PayoutAccountStatus accountStatus = payoutAccountChecker.check(memberId, request.getBankCode(),
+			request.getAccountNumber(), request.getBusinessNumber(), request.getBusinessName(),
+			request.getRepresentativeName());
 		BusinessStatusLookup lookup = businessStatusChecker.check(request.getBusinessNumber().replace("-", ""));
-		return StoreSellerApplicationDto.from(applyUseCase.apply(memberId, request, lookup, ClockTimes.now(clock)));
+		return StoreSellerApplicationDto.from(
+			applyUseCase.apply(memberId, request, lookup, accountStatus, ClockTimes.now(clock)));
+	}
+
+	// 은행에 닿지 못했거나 확인 전인 내 정산 계좌를 다시 확인한다 (CRC-36 M03). 남의 신청은 404다
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	public StoreSellerApplicationDto recheckPayoutAccount(long memberId, long applicationId) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
+		StoreSellerApplication application = applicationRepository.findByIdAndMemberId(applicationId, memberId)
+			.orElseThrow(StoreSellerApplicationNotFoundException::new);
+		if (!application.isPayoutAccountRecheckable()) {
+			throw new StoreSellerPayoutAccountRecheckNotAllowedException();
+		}
+		PayoutAccountStatus result = payoutAccountChecker.check(memberId, application.getPayoutBankCode(),
+			application.getPayoutAccountNumber(), application.getBusinessNumber(), application.getBusinessName(),
+			application.getRepresentativeName());
+		return StoreSellerApplicationDto.from(
+			applyUseCase.recheckPayoutAccount(applicationId, result, ClockTimes.now(clock)));
 	}
 
 	// 조회 실패로 남은 내 대기 신청을 다시 조회한다. 남의 신청은 없는 신청처럼 404다

@@ -10,6 +10,7 @@ import com.bukang.common.global.crypto.EncryptedStringConverter;
 import com.bukang.common.global.jpa.entity.BaseEntity;
 import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
 import com.bukang.member.store.domain.exception.StoreSellerNotReviewableException;
+import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountRecheckNotAllowedException;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -93,9 +94,17 @@ public class StoreSellerApplication extends BaseEntity {
 	@Column(name = "reviewed_by")
 	private Long reviewedBy;
 
+	// 정산 계좌 예금주 확인 결과 (CRC-36 M03). 확인됨이 아니면 정산이 지급을 보류한다
+	@Enumerated(STRING)
+	@Column(name = "payout_account_status", nullable = false, columnDefinition = "varchar(20)")
+	private PayoutAccountStatus payoutAccountStatus;
+
+	@Column(name = "payout_account_checked_at")
+	private LocalDateTime payoutAccountCheckedAt;
+
 	public StoreSellerApplication(long memberId, String businessNumber, String mailOrderNumber, String businessName,
 		String representativeName, String payoutBankCode, String payoutAccountNumber, BusinessStatusLookup lookup,
-		LocalDateTime now) {
+		PayoutAccountStatus payoutAccountStatus, LocalDateTime now) {
 		this.memberId = memberId;
 		this.businessNumber = formatBusinessNumber(businessNumber);
 		this.mailOrderNumber = mailOrderNumber.strip();
@@ -106,6 +115,42 @@ public class StoreSellerApplication extends BaseEntity {
 		this.requestedAt = now;
 		this.status = StoreSellerApplicationStatus.PENDING;
 		applyLookup(lookup, now);
+		this.payoutAccountStatus = payoutAccountStatus;
+		this.payoutAccountCheckedAt = payoutAccountStatus == PayoutAccountStatus.UNVERIFIED ? null : now;
+	}
+
+	// 조회 실패·미확인으로 남은 계좌를 다시 확인한다 (CRC-36 M03). 불일치는 계좌를 바꿔야 해서 다시 묻지 않는다
+	public void recheckPayoutAccount(PayoutAccountStatus result, LocalDateTime now) {
+		if (!isPayoutAccountRecheckable()) {
+			throw new StoreSellerPayoutAccountRecheckNotAllowedException();
+		}
+		this.payoutAccountStatus = result;
+		this.payoutAccountCheckedAt = now;
+	}
+
+	public boolean isPayoutAccountRecheckable() {
+		boolean open = status == StoreSellerApplicationStatus.PENDING
+			|| status == StoreSellerApplicationStatus.APPROVED;
+		return open && (payoutAccountStatus == PayoutAccountStatus.LOOKUP_FAILED
+			|| payoutAccountStatus == PayoutAccountStatus.UNVERIFIED);
+	}
+
+	// 정산금을 보낼 수 있는지. 스토어 판매자이면서 계좌가 확인돼야 한다 (정책 9장 1-c)
+	public boolean isPayable() {
+		return isSellable() && payoutAccountStatus == PayoutAccountStatus.VERIFIED;
+	}
+
+	// 정산에 넘기는 지급 보류 사유. 지급할 수 있으면 null
+	public String payoutHoldReason() {
+		if (!isSellable()) {
+			return "NOT_STORE_SELLER";
+		}
+		return payoutAccountStatus.holdReason();
+	}
+
+	public boolean isPayoutHeld() {
+		return payoutAccountStatus == PayoutAccountStatus.MISMATCH
+			|| payoutAccountStatus == PayoutAccountStatus.LOOKUP_FAILED;
 	}
 
 	// 조회 실패로 남은 대기 신청만 다시 조회한다
