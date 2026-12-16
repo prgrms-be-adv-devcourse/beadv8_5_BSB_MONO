@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -249,6 +250,19 @@ class ApiV1StoreSellerApplicationTest {
 		mockMvc.perform(get(ADMIN_TARGETS).header(MemberIdHeader.NAME, memberId))
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.code").value("MEMBER_NOT_ADMIN"));
+	}
+
+	@Test
+	@DisplayName("탈퇴한 회원은 내 신청을 조회할 수 없다")
+	void withdrawnCannotReadMine() throws Exception {
+		apply(memberId, "1234567890").andExpect(status().isCreated());
+		var member = memberRepository.findById(memberId).orElseThrow();
+		member.withdraw(LocalDateTime.now());
+		memberRepository.save(member);
+
+		mockMvc.perform(get(MINE).header(MemberIdHeader.NAME, memberId))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
 	}
 
 	private ResultActions apply(long id, String businessNumber) throws Exception {

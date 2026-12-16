@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -38,9 +39,11 @@ import com.bukang.member.out.identity.InMemoryIdentityVerificationStore;
 import com.bukang.member.out.payoutaccount.InMemoryPayoutAccountVerifyLimiter;
 import com.bukang.member.out.payoutaccount.PayoutAccountInquiry;
 import com.bukang.member.out.payoutaccount.StubPayoutAccountVerifier;
+import com.bukang.member.store.app.StoreSellerApplyUseCase;
 import com.bukang.member.store.app.StoreSellerFacade;
 import com.bukang.member.store.domain.BusinessStatus;
 import com.bukang.member.store.domain.BusinessStatusLookup;
+import com.bukang.member.store.domain.PayoutAccountStatus;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.store.out.business.StubBusinessStatusChecker;
 import com.bukang.member.support.MemberFixture;
@@ -72,6 +75,8 @@ class ApiV1StoreSellerPayoutAccountTest {
 	private MemberFacade memberFacade;
 	@Autowired
 	private StoreSellerFacade storeSellerFacade;
+	@Autowired
+	private StoreSellerApplyUseCase applyUseCase;
 	@Autowired
 	private StoreSellerApplicationRepository applicationRepository;
 	@Autowired
@@ -286,6 +291,49 @@ class ApiV1StoreSellerPayoutAccountTest {
 			.andExpect(jsonPath("$.code").value("STORE_SELLER_PAYOUT_ACCOUNT_CHANGE_NOT_ALLOWED"));
 		changeAccount(memberId, applicationId, "088", "12")
 			.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	@DisplayName("계좌 재확인 중 계좌가 바뀌면 옛 계좌의 확인됨 결과로 새 계좌를 덮어쓰지 않는다 (CRC-101)")
+	void staleRecheckDoesNotOverwriteChangedAccount() throws Exception {
+		verifier.answer(inquiry -> {
+			throw new SellerAccountVerifyUnavailableException();
+		});
+		long applicationId = idOf(apply(memberId));
+		storeSellerFacade.approve(adminId, applicationId);
+
+		// 새 계좌로 바꿨는데 은행 장애로 여전히 조회 실패 상태
+		changeAccount(memberId, applicationId, "088", "5559994321")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.payoutAccountStatus").value("LOOKUP_FAILED"));
+
+		// 옛 계좌(004/1101230000678)의 늦은 VERIFIED 재확인 결과가 도착해도 새 계좌 상태를 덮어쓰지 않는다
+		var after = applyUseCase.recheckPayoutAccount(memberId, applicationId, "004", "1101230000678",
+			PayoutAccountStatus.VERIFIED, LocalDateTime.now());
+		assertThat(after.getPayoutBankCode()).isEqualTo("088");
+		assertThat(after.getPayoutAccountNumber()).isEqualTo("5559994321");
+		assertThat(after.getPayoutAccountStatus()).isEqualTo(PayoutAccountStatus.LOOKUP_FAILED);
+		assertThat(after.isPayable()).isFalse();
+	}
+
+	@Test
+	@DisplayName("탈퇴한 판매자는 계좌 재확인·변경 모두 404 MEMBER_NOT_FOUND다")
+	void withdrawnCannotRecheckOrChangeAccount() throws Exception {
+		verifier.answer(inquiry -> {
+			throw new SellerAccountVerifyUnavailableException();
+		});
+		long applicationId = idOf(apply(memberId));
+		storeSellerFacade.approve(adminId, applicationId);
+		var member = memberRepository.findById(memberId).orElseThrow();
+		member.withdraw(LocalDateTime.now());
+		memberRepository.save(member);
+
+		recheck(memberId, applicationId)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
+		changeAccount(memberId, applicationId, "088", "5559994321")
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
 	}
 
 	private ResultActions changeAccount(long id, long applicationId, String bankCode, String accountNumber)

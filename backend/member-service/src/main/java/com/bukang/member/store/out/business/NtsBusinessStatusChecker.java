@@ -51,11 +51,15 @@ public class NtsBusinessStatusChecker implements BusinessStatusChecker {
 			return BusinessStatusLookup.failed(
 				timeout ? BusinessStatusLookup.TIMEOUT : BusinessStatusLookup.UNAVAILABLE);
 		}
-		if (response == null || response.data() == null || response.data().size() != 1) {
+		if (response == null || !"OK".equals(response.statusCode())
+			|| response.data() == null || response.data().size() != 1 || response.data().getFirst() == null) {
 			return BusinessStatusLookup.failed(BusinessStatusLookup.UNEXPECTED_RESPONSE);
 		}
 		String code = response.data().getFirst().statusCode();
-		return switch (code == null ? "" : code) {
+		if (code == null) {
+			return BusinessStatusLookup.failed(BusinessStatusLookup.UNEXPECTED_RESPONSE);
+		}
+		return switch (code) {
 			case "01" -> BusinessStatusLookup.of(BusinessStatus.NORMAL);
 			case "02" -> BusinessStatusLookup.of(BusinessStatus.SUSPENDED);
 			case "03" -> BusinessStatusLookup.of(BusinessStatus.CLOSED);
@@ -74,7 +78,7 @@ public class NtsBusinessStatusChecker implements BusinessStatusChecker {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record StatusResponse(List<StatusData> data) {
+	record StatusResponse(@JsonProperty("status_code") String statusCode, List<StatusData> data) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)

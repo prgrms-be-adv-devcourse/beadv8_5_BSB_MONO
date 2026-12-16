@@ -69,11 +69,12 @@ public class StoreSellerFacade {
 		if (!application.isPayoutAccountRecheckable()) {
 			throw new StoreSellerPayoutAccountRecheckNotAllowedException();
 		}
-		PayoutAccountStatus result = payoutAccountChecker.check(memberId, application.getPayoutBankCode(),
-			application.getPayoutAccountNumber(), application.getBusinessNumber(), application.getBusinessName(),
-			application.getRepresentativeName());
-		return StoreSellerApplicationDto.from(
-			applyUseCase.recheckPayoutAccount(applicationId, result, ClockTimes.now(clock)));
+		String bankCode = application.getPayoutBankCode();
+		String accountNumber = application.getPayoutAccountNumber();
+		PayoutAccountStatus result = payoutAccountChecker.check(memberId, bankCode, accountNumber,
+			application.getBusinessNumber(), application.getBusinessName(), application.getRepresentativeName());
+		return StoreSellerApplicationDto.from(applyUseCase.recheckPayoutAccount(memberId, applicationId, bankCode,
+			accountNumber, result, ClockTimes.now(clock)));
 	}
 
 	// 조회 실패로 남은 내 대기 신청을 다시 조회한다. 남의 신청은 없는 신청처럼 404다
@@ -86,7 +87,8 @@ public class StoreSellerFacade {
 			throw new StoreSellerBusinessRecheckNotAllowedException();
 		}
 		BusinessStatusLookup lookup = businessStatusChecker.check(application.businessNumberDigits());
-		return StoreSellerApplicationDto.from(applyUseCase.recheck(applicationId, lookup, ClockTimes.now(clock)));
+		return StoreSellerApplicationDto.from(
+			applyUseCase.recheck(memberId, applicationId, lookup, ClockTimes.now(clock)));
 	}
 
 	// 내 진행 중 신청의 정산 계좌를 바꾸고 예금주를 다시 확인한다 (CRC-101). 남의 신청은 404다
@@ -106,6 +108,7 @@ public class StoreSellerFacade {
 	}
 
 	public StoreSellerApplicationDto findMine(long memberId) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
 		return applicationRepository.findFirstByMemberIdOrderByIdDesc(memberId)
 			.map(StoreSellerApplicationDto::from)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
@@ -120,13 +123,14 @@ public class StoreSellerFacade {
 			.toList();
 	}
 
-	@Transactional
+	// 관리자 확인과 승인·반려 저장의 트랜잭션을 나눠, 자기 신청 승인 시 1차 캐시로 탈퇴 재확인이 가려지지 않게 한다
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StoreSellerApplicationDto approve(long adminId, long applicationId) {
 		adminVerifyUseCase.verify(adminId);
 		return StoreSellerApplicationDto.from(reviewUseCase.approve(adminId, applicationId, ClockTimes.now(clock)));
 	}
 
-	@Transactional
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StoreSellerApplicationDto reject(long adminId, long applicationId, String reason) {
 		adminVerifyUseCase.verify(adminId);
 		return StoreSellerApplicationDto.from(

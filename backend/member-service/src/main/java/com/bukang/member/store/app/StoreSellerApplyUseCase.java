@@ -15,6 +15,8 @@ import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.StoreSellerApplicationStatus;
 import com.bukang.member.store.domain.exception.StoreSellerAlreadyAppliedException;
 import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundException;
+import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
+import com.bukang.member.store.domain.exception.StoreSellerPayoutAccountRecheckNotAllowedException;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 
@@ -53,12 +55,18 @@ public class StoreSellerApplyUseCase {
 		return application;
 	}
 
-	// 같은 신청을 동시에 다시 확인하면 뒤 요청은 바뀐 상태를 읽고 그대로 돌려준다(두 번째 결과는 버림)
-	public StoreSellerApplication recheckPayoutAccount(long applicationId, PayoutAccountStatus result,
-		LocalDateTime now) {
+	// 회원 행 → 신청 행 순으로 잠가 탈퇴·계좌 변경과 경합해도 옛 계좌 결과로 덮어쓰지 않는다
+	public StoreSellerApplication recheckPayoutAccount(long memberId, long applicationId, String checkedBankCode,
+		String checkedAccountNumber, PayoutAccountStatus result, LocalDateTime now) {
+		memberRepository.getActiveForUpdate(memberId);
 		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
+			.filter(found -> found.getMemberId() == memberId)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
-		if (application.isPayoutAccountRecheckable()) {
+		if (!application.isOpen()) {
+			throw new StoreSellerPayoutAccountRecheckNotAllowedException();
+		}
+		if (application.matchesPayoutAccount(checkedBankCode, checkedAccountNumber)
+			&& application.isPayoutAccountRecheckable()) {
 			application.recheckPayoutAccount(result, now);
 			notifyIfPayoutHeld(application);
 		}
@@ -70,6 +78,7 @@ public class StoreSellerApplyUseCase {
 		String accountNumber, PayoutAccountStatus result, LocalDateTime now) {
 		memberRepository.getActiveForUpdate(memberId);
 		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
+			.filter(found -> found.getMemberId() == memberId)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
 		application.changePayoutAccount(bankCode, accountNumber, result, now);
 		notifyIfPayoutHeld(application);
@@ -89,10 +98,16 @@ public class StoreSellerApplyUseCase {
 			NotificationKind.PAYOUT_HELD, "스토어 정산 계좌 확인 필요", body, STORE_APPLICATION_PATH));
 	}
 
-	// 같은 신청을 동시에 재조회하면 뒤 요청은 이미 바뀐 상태를 읽고 그대로 돌려준다(두 번째 조회 결과는 버림)
-	public StoreSellerApplication recheck(long applicationId, BusinessStatusLookup lookup, LocalDateTime now) {
+	// 회원 행 → 신청 행 순으로 잠가 탈퇴와 경합해도 404를 지킨다. 동시 재조회로 이미 바뀐 대기 신청은 그대로 돌려주고, 끝난 신청은 409
+	public StoreSellerApplication recheck(long memberId, long applicationId, BusinessStatusLookup lookup,
+		LocalDateTime now) {
+		memberRepository.getActiveForUpdate(memberId);
 		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
+			.filter(found -> found.getMemberId() == memberId)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
+		if (application.getStatus() != StoreSellerApplicationStatus.PENDING) {
+			throw new StoreSellerBusinessRecheckNotAllowedException();
+		}
 		if (application.isRecheckable()) {
 			application.recheckBusiness(lookup, now);
 		}
