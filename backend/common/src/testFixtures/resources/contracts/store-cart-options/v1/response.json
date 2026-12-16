@@ -1,0 +1,48 @@
+{
+  "status": 200,
+  "message": "스토어 장바구니 옵션을 조회했습니다.",
+  "data": {
+    "items": [
+      {
+        "productId": 101,
+        "optionId": 11,
+        "sellerId": 201,
+        "productName": "러닝 티셔츠",
+        "optionName": "M",
+        "unitPrice": 30000,
+        "purchasableQuantity": 5,
+        "saleStatus": "ON_SALE"
+      },
+      {
+        "productId": 102,
+        "optionId": 12,
+        "sellerId": 202,
+        "productName": "러닝 벨트",
+        "optionName": "블랙",
+        "unitPrice": 25000,
+        "purchasableQuantity": 0,
+        "saleStatus": "OUT_OF_STOCK"
+      },
+      {
+        "productId": 103,
+        "optionId": 13,
+        "sellerId": 202,
+        "productName": "러닝 재킷",
+        "optionName": "L",
+        "unitPrice": 50000,
+        "purchasableQuantity": 0,
+        "saleStatus": "SUSPENDED"
+      },
+      {
+        "productId": 104,
+        "optionId": null,
+        "sellerId": 201,
+        "productName": "러닝 보틀",
+        "optionName": null,
+        "unitPrice": 15000,
+        "purchasableQuantity": 2,
+        "saleStatus": "ON_SALE"
+      }
+    ]
+  }
+}

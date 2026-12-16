@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "productId": 101,
+      "optionId": 11
+    },
+    {
+      "productId": 102,
+      "optionId": 12
+    },
+    {
+      "productId": 103,
+      "optionId": 13
+    },
+    {
+      "productId": 104,
+      "optionId": null
+    }
+  ]
+}
