@@ -63,6 +63,11 @@ import com.bukang.member.out.order.HttpActiveTicketAdapter;
 import com.bukang.member.out.payout.UnpaidPayoutPort;
 import com.bukang.member.out.payoutaccount.InMemoryPayoutAccountVerifyLimiter;
 import com.bukang.member.out.product.SellerRacePort;
+import com.bukang.member.store.app.StoreSellerFacade;
+import com.bukang.member.store.domain.StoreSellerApplication;
+import com.bukang.member.store.domain.StoreSellerApplicationStatus;
+import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
+import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.support.MemberFixture;
 
 // 예치금·주문 서비스와 Redis는 띄우지 않으므로 포트와 Refresh Token 저장소를 목으로 바꾼다
@@ -99,6 +104,10 @@ class ApiV1MemberWithdrawTest {
 
 	@Autowired
 	private SellerRepository sellerRepository;
+	@Autowired
+	private StoreSellerFacade storeSellerFacade;
+	@Autowired
+	private StoreSellerApplicationRepository storeSellerApplicationRepository;
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
@@ -133,6 +142,7 @@ class ApiV1MemberWithdrawTest {
 
 	@AfterEach
 	void tearDown() {
+		storeSellerApplicationRepository.deleteAll();
 		// 판매자 신청·동의 기록이 회원을 참조하므로(FK) 먼저 지운다
 		sellerRepository.deleteAll();
 		termsAgreementRepository.deleteAll();
@@ -327,6 +337,20 @@ class ApiV1MemberWithdrawTest {
 		assertThat(applicationEvents.stream(SellerChangedEvent.class))
 			.extracting(SellerChangedEvent::status)
 			.containsExactly(SellerStatus.PENDING, SellerStatus.REJECTED);
+	}
+
+	@Test
+	@DisplayName("탈퇴하면 대기 중 스토어 입점 신청도 \"회원 탈퇴\" 사유로 반려해 승인 대상에서 빠진다 (CRC-34)")
+	void withdrawRejectsPendingStoreSellerApplication() throws Exception {
+		long applicationId = storeSellerFacade.apply(memberId, new StoreSellerApplyRequestDto("123-45-67890",
+			"2026-서울강남-01234", "크루런 스포츠", "김러너", "004", "1101230000678")).id();
+
+		withdraw(memberId).andExpect(status().isOk());
+
+		StoreSellerApplication application = storeSellerApplicationRepository.findById(applicationId).orElseThrow();
+		assertThat(application.getStatus()).isEqualTo(StoreSellerApplicationStatus.REJECTED);
+		assertThat(application.getRejectReason()).isEqualTo(StoreSellerApplication.WITHDRAWN_REJECT_REASON);
+		assertThat(application.getReviewedBy()).isNull();
 	}
 
 	@Test

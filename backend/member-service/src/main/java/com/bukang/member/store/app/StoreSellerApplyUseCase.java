@@ -10,6 +10,7 @@ import com.bukang.member.store.domain.BusinessStatusLookup;
 import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.StoreSellerApplicationStatus;
 import com.bukang.member.store.domain.exception.StoreSellerAlreadyAppliedException;
+import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundException;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 
@@ -43,7 +44,8 @@ public class StoreSellerApplyUseCase {
 
 	// 같은 신청을 동시에 재조회하면 뒤 요청은 이미 바뀐 상태를 읽고 그대로 돌려준다(두 번째 조회 결과는 버림)
 	public StoreSellerApplication recheck(long applicationId, BusinessStatusLookup lookup, LocalDateTime now) {
-		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId).orElseThrow();
+		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
+			.orElseThrow(StoreSellerApplicationNotFoundException::new);
 		if (application.isRecheckable()) {
 			application.recheckBusiness(lookup, now);
 		}

@@ -20,6 +20,8 @@ import com.bukang.member.domain.exception.WithdrawTicketLeftException;
 import com.bukang.member.out.MemberRepository;
 import com.bukang.member.out.RefreshTokenRepository;
 import com.bukang.member.out.SellerRepository;
+import com.bukang.member.store.domain.StoreSellerApplicationStatus;
+import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.out.cash.CashBalancePort;
 import com.bukang.member.out.order.ActiveTicketPort;
 import com.bukang.member.out.payout.UnpaidPayoutPort;
@@ -46,6 +48,7 @@ public class MemberWithdrawUseCase {
 
 	private final MemberRepository memberRepository;
 	private final SellerRepository sellerRepository;
+	private final StoreSellerApplicationRepository storeSellerApplicationRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final CashBalancePort cashBalancePort;
 	private final ActiveTicketPort activeTicketPort;
@@ -94,6 +97,10 @@ public class MemberWithdrawUseCase {
 		// 탈퇴 전에 낸 대기 중 판매자 신청은 반려한다. 남겨 두면 관리자가 승인해 탈퇴한 회원이 판매자가 된다 (PRO-217)
 		sellerRepository.findAllByMemberIdAndStatusForUpdate(memberId, SellerStatus.PENDING)
 			.forEach(seller -> seller.rejectByWithdrawal(now));
+		// 스토어 입점 대기 신청도 같은 이유로 반려한다 (CRC-34). 승인된 스토어 판매자의 탈퇴 조건은 M04에서 정한다
+		storeSellerApplicationRepository
+			.findAllByMemberIdAndStatusForUpdate(memberId, StoreSellerApplicationStatus.PENDING)
+			.forEach(application -> application.rejectByWithdrawal(now));
 		// 탈퇴한 회원이 크루원 수에 섞이지 않게 모든 크루에서 뺀다
 		crewMembershipService.leaveAllCrews(memberId, now);
 		// 그 회원의 모든 기기 재발급을 막는다. Redis 오류면 예외가 나가 탈퇴도 롤백된다

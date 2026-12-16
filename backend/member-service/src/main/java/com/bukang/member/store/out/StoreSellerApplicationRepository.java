@@ -30,4 +30,10 @@ public interface StoreSellerApplicationRepository extends JpaRepository<StoreSel
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from StoreSellerApplication a where a.id = :id")
 	Optional<StoreSellerApplication> findByIdForUpdate(@Param("id") long id);
+
+	// 탈퇴할 때 반려할 대기 신청. 잠가서 재조회·심사와 겹치지 않게 한다
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select a from StoreSellerApplication a where a.memberId = :memberId and a.status = :status")
+	List<StoreSellerApplication> findAllByMemberIdAndStatusForUpdate(@Param("memberId") long memberId,
+		@Param("status") StoreSellerApplicationStatus status);
 }

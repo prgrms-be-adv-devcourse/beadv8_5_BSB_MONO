@@ -34,6 +34,8 @@ import lombok.NoArgsConstructor;
 	indexes = @Index(name = "idx_store_seller_app_member", columnList = "member_id, status")
 )
 public class StoreSellerApplication extends BaseEntity {
+	public static final String WITHDRAWN_REJECT_REASON = "회원 탈퇴";
+
 	@Id
 	@GeneratedValue(strategy = IDENTITY)
 	@Column(name = "application_id")
@@ -111,6 +113,13 @@ public class StoreSellerApplication extends BaseEntity {
 			throw new StoreSellerBusinessRecheckNotAllowedException();
 		}
 		applyLookup(lookup, now);
+	}
+
+	// 신청자가 탈퇴하면 대기 신청을 반려한다. 심사한 관리자는 없어 reviewedBy는 비워 둔다
+	public void rejectByWithdrawal(LocalDateTime now) {
+		this.status = StoreSellerApplicationStatus.REJECTED;
+		this.reviewedAt = now;
+		this.rejectReason = WITHDRAWN_REJECT_REASON;
 	}
 
 	public boolean isRecheckable() {

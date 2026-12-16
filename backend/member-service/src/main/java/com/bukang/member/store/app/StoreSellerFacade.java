@@ -51,6 +51,7 @@ public class StoreSellerFacade {
 	// 조회 실패로 남은 내 대기 신청을 다시 조회한다. 남의 신청은 없는 신청처럼 404다
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StoreSellerApplicationDto recheckBusiness(long memberId, long applicationId) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
 		StoreSellerApplication application = applicationRepository.findByIdAndMemberId(applicationId, memberId)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
 		if (!application.isRecheckable()) {
