@@ -101,8 +101,8 @@ public class StoreSellerFacade {
 		}
 		PayoutAccountStatus result = payoutAccountChecker.check(memberId, request.bankCode(), request.accountNumber(),
 			application.getBusinessNumber(), application.getBusinessName(), application.getRepresentativeName());
-		return StoreSellerApplicationDto.from(applyUseCase.changePayoutAccount(applicationId, request.bankCode(),
-			request.accountNumber(), result, ClockTimes.now(clock)));
+		return StoreSellerApplicationDto.from(applyUseCase.changePayoutAccount(memberId, applicationId,
+			request.bankCode(), request.accountNumber(), result, ClockTimes.now(clock)));
 	}
 
 	public StoreSellerApplicationDto findMine(long memberId) {

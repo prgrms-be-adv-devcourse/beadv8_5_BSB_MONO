@@ -65,9 +65,10 @@ public class StoreSellerApplyUseCase {
 		return application;
 	}
 
-	// 잠근 뒤 진행 중인지 다시 본다. 은행에 묻는 사이 반려·탈퇴됐으면 409로 끝난다 (CRC-101)
-	public StoreSellerApplication changePayoutAccount(long applicationId, String bankCode, String accountNumber,
-		PayoutAccountStatus result, LocalDateTime now) {
+	// 탈퇴와 같은 순서(회원 → 신청)로 잠그고 다시 본다. 은행에 묻는 사이 탈퇴했으면 404, 반려됐으면 409로 끝난다 (CRC-101)
+	public StoreSellerApplication changePayoutAccount(long memberId, long applicationId, String bankCode,
+		String accountNumber, PayoutAccountStatus result, LocalDateTime now) {
+		memberRepository.getActiveForUpdate(memberId);
 		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
 		application.changePayoutAccount(bankCode, accountNumber, result, now);

@@ -18,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
@@ -77,6 +78,8 @@ class ApiV1StoreSellerPayoutAccountTest {
 	private TermsAgreementRepository termsAgreementRepository;
 	@Autowired
 	private MemberRepository memberRepository;
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	private long memberId;
 	private long adminId;
@@ -254,6 +257,11 @@ class ApiV1StoreSellerPayoutAccountTest {
 		assertThat(last.accountNumber()).isEqualTo("5559994321");
 		assertThat(last.bankCode()).isEqualTo("088");
 		assertThat(verifier.transactionActive()).containsOnly(false);
+		// 처음 불일치 때 한 번만 알리고, 확인됨으로 바뀔 때는 알리지 않는다
+		assertThat(heldNotifications()).hasSize(1);
+		String stored = jdbcTemplate.queryForObject(
+			"select payout_account_number from member_store_seller_application", String.class);
+		assertThat(stored).isNotEqualTo("5559994321");
 	}
 
 	@Test
