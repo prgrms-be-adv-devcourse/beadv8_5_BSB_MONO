@@ -80,13 +80,14 @@ public class StoreSellerFacade {
 			.toList();
 	}
 
-	@Transactional
+	// 관리자 확인과 승인·반려 저장의 트랜잭션을 나눠, 자기 신청 승인 시 1차 캐시로 탈퇴 재확인이 가려지지 않게 한다
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StoreSellerApplicationDto approve(long adminId, long applicationId) {
 		adminVerifyUseCase.verify(adminId);
 		return StoreSellerApplicationDto.from(reviewUseCase.approve(adminId, applicationId, ClockTimes.now(clock)));
 	}
 
-	@Transactional
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public StoreSellerApplicationDto reject(long adminId, long applicationId, String reason) {
 		adminVerifyUseCase.verify(adminId);
 		return StoreSellerApplicationDto.from(
