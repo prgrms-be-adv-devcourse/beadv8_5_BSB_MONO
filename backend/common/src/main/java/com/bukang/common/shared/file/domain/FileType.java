@@ -24,7 +24,9 @@ public enum FileType {
 	// 게시판 글에 붙이는 사진. 글마다 최대 5장
 	POST_IMAGE("게시글 사진", FileKind.IMAGE, 5, 0),
 	// 참가자가 낸 기록증 사진. 개인정보가 있어 대상에 연결돼도 올린 회원만 공개 API로 볼 수 있다 (BUK-278)
-	RECORD_CERT("기록증", FileKind.IMAGE, 1, 0);
+	RECORD_CERT("기록증", FileKind.IMAGE, 1, 0),
+	// 스토어 분쟁 증빙 사진. 비공개라 대상에 연결돼도 올린 회원만 공개 API로 볼 수 있고, 당사자·관리자는 inquiry가 보기 주소를 대리 발급한다 (CRC-102)
+	DISPUTE_EVIDENCE("분쟁 증빙", FileKind.IMAGE, 5, 0);
 
 	// 화면과 메시지에 쓰는 이름
 	private final String label;
@@ -33,4 +35,9 @@ public enum FileType {
 	private final int maxCount;
 	// 이미지의 최소 가로 픽셀. 0이면 검사하지 않는다
 	private final int minWidth;
+
+	// 대상에 연결돼도 공개 조회를 막고, 올린 회원만 공개 API로 볼 수 있는 용도인지
+	public boolean isPrivate() {
+		return this == RECORD_CERT || this == DISPUTE_EVIDENCE;
+	}
 }

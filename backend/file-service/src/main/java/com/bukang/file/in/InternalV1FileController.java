@@ -49,7 +49,7 @@ public class InternalV1FileController {
 	@GetMapping("/files/{fileId}/view-url")
 	@Operation(summary = "파일 보기 주소 발급",
 		description = "파일 정보와 30분 뒤 만료되는 presigned GET URL을 돌려준다. 올린 회원인지 보지 않으므로, "
-			+ "기록증처럼 공개 조회가 막힌 파일은 부른 서비스(member)가 볼 자격을 확인한 뒤 부른다. ai-service도 서버 확인 때 원본을 이것으로 받는다.")
+			+ "기록증·분쟁 증빙처럼 공개 조회가 막힌 파일은 부른 서비스(member·inquiry)가 볼 자격을 확인한 뒤 부른다. ai-service도 서버 확인 때 원본을 이것으로 받는다.")
 	@ApiResponses({
 		@ApiResponse(responseCode = "200", description = "발급 성공",
 			content = @Content(examples = @ExampleObject(value = FileInternalApiExamples.VIEW_URL_SUCCESS))),

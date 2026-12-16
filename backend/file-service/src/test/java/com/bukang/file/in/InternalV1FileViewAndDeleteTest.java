@@ -1,6 +1,7 @@
 package com.bukang.file.in;
 
 import static com.bukang.common.shared.file.domain.FileType.DETAIL;
+import static com.bukang.common.shared.file.domain.FileType.DISPUTE_EVIDENCE;
 import static com.bukang.common.shared.file.domain.FileType.RECORD_CERT;
 import static com.bukang.common.shared.file.domain.FileType.THUMBNAIL;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,9 +54,10 @@ class InternalV1FileViewAndDeleteTest {
 	}
 
 	@Test
-	@DisplayName("보기 주소 발급은 올린 회원이 아니어도 기록증의 presigned GET URL을 준다")
+	@DisplayName("보기 주소 발급은 올린 회원이 아니어도 기록증·분쟁 증빙의 presigned GET URL을 준다")
 	void viewUrl() throws Exception {
 		StoredFile cert = linkedCert();
+		StoredFile evidence = linkedDisputeEvidence();
 
 		mockMvc.perform(get("/internal/v1/file/files/{fileId}/view-url", cert.getId()))
 			.andExpect(status().isOk())
@@ -63,6 +65,11 @@ class InternalV1FileViewAndDeleteTest {
 			.andExpect(jsonPath("$.data.id").value(cert.getId()))
 			.andExpect(jsonPath("$.data.url").value("http://fake-s3/bukang-file/" + cert.getS3Key()
 				+ "?X-Amz-Signature=fake-get"));
+		mockMvc.perform(get("/internal/v1/file/files/{fileId}/view-url", evidence.getId()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.id").value(evidence.getId()))
+			.andExpect(jsonPath("$.data.fileType").value("DISPUTE_EVIDENCE"))
+			.andExpect(jsonPath("$.data.url").value(viewUrl(evidence)));
 		mockMvc.perform(get("/internal/v1/file/files/{fileId}/view-url", 9999))
 			.andExpect(status().isNotFound());
 	}
@@ -170,6 +177,14 @@ class InternalV1FileViewAndDeleteTest {
 			"uploads/" + UUID.randomUUID() + ".png", "cert.png", RECORD_CERT, FileFormat.PNG, 70, OWNER_ID);
 		file.confirmUpload(file.getS3Key().replace("uploads/", "files/"));
 		file.linkTo("RecordCert", 1, 0);
+		return storedFileRepository.save(file);
+	}
+
+	private StoredFile linkedDisputeEvidence() {
+		StoredFile file = StoredFile.pending(
+			"uploads/" + UUID.randomUUID() + ".png", "evidence.png", DISPUTE_EVIDENCE, FileFormat.PNG, 70, OWNER_ID);
+		file.confirmUpload(file.getS3Key().replace("uploads/", "files/"));
+		file.linkTo("StoreDisputeBuyer", 1, 0);
 		return storedFileRepository.save(file);
 	}
 }

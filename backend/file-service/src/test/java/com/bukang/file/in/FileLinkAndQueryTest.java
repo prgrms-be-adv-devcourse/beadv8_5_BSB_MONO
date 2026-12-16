@@ -1,6 +1,7 @@
 package com.bukang.file.in;
 
 import static com.bukang.common.shared.file.domain.FileType.DETAIL;
+import static com.bukang.common.shared.file.domain.FileType.DISPUTE_EVIDENCE;
 import static com.bukang.common.shared.file.domain.FileType.RECORD_CERT;
 import static com.bukang.common.shared.file.domain.FileType.THUMBNAIL;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +40,8 @@ class FileLinkAndQueryTest {
 	private static final long OTHER_MEMBER_ID = 2;
 	private static final String RACE = "Race";
 	private static final String RECORD_CERT_REF = "RecordCert";
+	private static final String DISPUTE_BUYER_REF = "StoreDisputeBuyer";
+	private static final String DISPUTE_SELLER_REF = "StoreDisputeSeller";
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -298,6 +301,68 @@ class FileLinkAndQueryTest {
 		mockMvc.perform(get("/api/v1/file/files").param("refType", RECORD_CERT_REF).param("refId", "1"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.data.length()").value(0));
+	}
+
+	@Test
+	@DisplayName("분쟁 증빙은 최대 5장까지 연결하고, 대상에 연결돼도 올린 회원만 공개 API로 조회한다")
+	void findDisputeEvidenceOnlyByOwner() throws Exception {
+		StoredFile first = uploadedFile(OWNER_ID, DISPUTE_EVIDENCE);
+		StoredFile second = uploadedFile(OWNER_ID, DISPUTE_EVIDENCE);
+		link(DISPUTE_BUYER_REF, 1, OWNER_ID,
+			item(first, "DISPUTE_EVIDENCE", 0), item(second, "DISPUTE_EVIDENCE", 1))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.length()").value(2));
+
+		mockMvc.perform(get("/api/v1/file/files/{fileId}", first.getId())
+				.header("X-Member-Id", OWNER_ID))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.url").isNotEmpty());
+		mockMvc.perform(get("/api/v1/file/files/{fileId}", first.getId())
+				.header("X-Member-Id", OTHER_MEMBER_ID))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.message").value("분쟁 증빙은 본인이 올린 파일만 볼 수 있습니다."));
+		mockMvc.perform(get("/api/v1/file/files/{fileId}", first.getId()))
+			.andExpect(status().isForbidden());
+
+		mockMvc.perform(get("/api/v1/file/files").param("refType", DISPUTE_BUYER_REF).param("refId", "1")
+				.header("X-Member-Id", OWNER_ID))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.length()").value(2));
+		mockMvc.perform(get("/api/v1/file/files").param("refType", DISPUTE_BUYER_REF).param("refId", "1")
+				.header("X-Member-Id", OTHER_MEMBER_ID))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.length()").value(0));
+		mockMvc.perform(get("/api/v1/file/files").param("refType", DISPUTE_BUYER_REF).param("refId", "1"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.length()").value(0));
+
+		// 같은 분쟁 ID라도 구매자·판매자 대상 종류가 달라 판매자 증빙 연결이 구매자 증빙을 지우지 않는다
+		StoredFile sellerFile = uploadedFile(OTHER_MEMBER_ID, DISPUTE_EVIDENCE);
+		link(DISPUTE_SELLER_REF, 1, OTHER_MEMBER_ID, item(sellerFile, "DISPUTE_EVIDENCE", 0))
+			.andExpect(status().isOk());
+		assertThat(statusOf(first)).isEqualTo(FileStatus.ACTIVE);
+		assertThat(statusOf(sellerFile)).isEqualTo(FileStatus.ACTIVE);
+
+		// 분쟁 증빙은 5장까지 허용되고 6장은 400이다
+		StoredFile third = uploadedFile(OWNER_ID, DISPUTE_EVIDENCE);
+		StoredFile fourth = uploadedFile(OWNER_ID, DISPUTE_EVIDENCE);
+		StoredFile fifth = uploadedFile(OWNER_ID, DISPUTE_EVIDENCE);
+		StoredFile sixth = uploadedFile(OWNER_ID, DISPUTE_EVIDENCE);
+		link(DISPUTE_BUYER_REF, 2, OWNER_ID,
+			item(third, "DISPUTE_EVIDENCE", 0), item(fourth, "DISPUTE_EVIDENCE", 1),
+			item(fifth, "DISPUTE_EVIDENCE", 2), item(sixth, "DISPUTE_EVIDENCE", 3),
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 4))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.length()").value(5));
+		link(DISPUTE_BUYER_REF, 3, OWNER_ID,
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 0),
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 1),
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 2),
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 3),
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 4),
+			item(uploadedFile(OWNER_ID, DISPUTE_EVIDENCE), "DISPUTE_EVIDENCE", 5))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.message").value("분쟁 증빙 최대 개수(5개)를 넘었습니다."));
 	}
 
 	private ResultActions link(String refType, long refId, long ownerId, String... items) throws Exception {

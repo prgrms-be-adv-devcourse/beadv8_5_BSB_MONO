@@ -150,21 +150,22 @@ public class FileFacade {
 		return DltKafkaEventDto.from(fileDltUseCase.completeManually(id, memo, LocalDateTime.now()));
 	}
 
-	// 대상에 연결된 파일만 돌려준다. 기록증은 올린 회원에게만 보인다
+	// 대상에 연결된 파일만 돌려준다. 비공개 파일(기록증·분쟁 증빙)은 올린 회원에게만 보인다
 	public List<FileDto> findByRef(String refType, long refId, Long memberId) {
 		return storedFileRepository.findAllByRefTypeAndRefIdAndStatus(refType, refId, FileStatus.ACTIVE).stream()
-			.filter(file -> !file.isRecordCert() || isOwner(file, memberId))
+			.filter(file -> !file.isPrivate() || isOwner(file, memberId))
 			.sorted(StoredFile.DISPLAY_ORDER)
 			.map(this::toDto)
 			.toList();
 	}
 
 	// 대상에 연결된 파일은 누구나, 연결 전 파일은 올린 회원만 볼 수 있다
-	// 기록증은 개인정보가 있어 연결돼도 올린 회원만 본다. 판매자 · ai-service는 member를 거쳐 보기 주소를 받는다
+	// 비공개 파일(기록증·분쟁 증빙)은 연결돼도 올린 회원만 본다. 판매자·관리자·ai-service는 담당 서비스(member·inquiry)를 거쳐 보기 주소를 받는다
 	public FileDto findById(long fileId, Long memberId) {
 		StoredFile file = findAlive(fileId);
-		if (file.isRecordCert() && !isOwner(file, memberId)) {
-			throw new FileAccessDeniedException("기록증은 본인이 올린 파일만 볼 수 있습니다.");
+		if (file.isPrivate() && !isOwner(file, memberId)) {
+			throw new FileAccessDeniedException(
+				"%s은 본인이 올린 파일만 볼 수 있습니다.".formatted(file.getFileType().getLabel()));
 		}
 		if (!file.isActive() && !isOwner(file, memberId)) {
 			throw new FileAccessDeniedException("연결된 파일이 아닙니다(현재 상태: %s). 본인이 올린 파일만 볼 수 있습니다."
@@ -186,7 +187,7 @@ public class FileFacade {
 			.toList();
 	}
 
-	// 내부 API: 소유 · 판매자 확인은 부른 서비스(member)가 이미 했으므로 여기서는 보지 않는다
+	// 내부 API: 소유·당사자·판매자 확인은 부른 서비스(member·inquiry)가 이미 했으므로 여기서는 보지 않는다
 	public FileDto findForView(long fileId) {
 		return toDto(findAlive(fileId));
 	}
