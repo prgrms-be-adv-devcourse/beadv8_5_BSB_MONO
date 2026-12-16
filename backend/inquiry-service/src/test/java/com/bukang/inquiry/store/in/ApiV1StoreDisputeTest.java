@@ -2,8 +2,10 @@ package com.bukang.inquiry.store.in;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,12 +25,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.bukang.inquiry.store.app.StoreDisputeFacade;
+import com.bukang.inquiry.store.domain.StoreDisputeStatus;
 import com.bukang.inquiry.store.domain.StoreDisputeType;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeDuplicateException;
+import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceConflictException;
+import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceForbiddenException;
+import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceNotFoundException;
 import com.bukang.inquiry.store.dto.StoreDisputeCreateRequestDto;
+import com.bukang.inquiry.store.out.StoreDisputeFilePort;
 import com.bukang.inquiry.store.out.StoreDisputeRepository;
 import com.bukang.inquiry.store.out.StoreOrderItem;
 import com.bukang.inquiry.support.InquiryTestBase;
+import com.bukang.inquiry.support.StubStoreDisputeFilePort;
 import com.bukang.inquiry.support.StubStoreOrderItemLookupPort;
 import com.jayway.jsonpath.JsonPath;
 
@@ -41,6 +49,8 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 	@Autowired
 	private StubStoreOrderItemLookupPort orderItemLookupPort;
 	@Autowired
+	private StubStoreDisputeFilePort disputeFilePort;
+	@Autowired
 	private StoreDisputeRepository disputeRepository;
 	@Autowired
 	private StoreDisputeFacade disputeFacade;
@@ -49,6 +59,7 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 	void setUpItems() {
 		disputeRepository.deleteAll();
 		orderItemLookupPort.clear();
+		disputeFilePort.clear();
 		orderItemLookupPort.item(ITEM, new StoreOrderItem(ME, SELLER, 30_000L, true, true));
 		orderItemLookupPort.item(NOT_SHIPPED_ITEM, new StoreOrderItem(ME, SELLER, 30_000L, false, false));
 	}
@@ -80,6 +91,135 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 
 		getAs(STORE + "/disputes/" + disputeId, ME)
 			.andExpect(jsonPath("$.data.decisionReason").value("개봉만으로는 사용으로 보지 않습니다."));
+
+		assertThat(disputeFilePort.linkCalls()).containsExactly(
+			new StubStoreDisputeFilePort.LinkCall(StoreDisputeFilePort.BUYER_REF_TYPE, disputeId, ME,
+				List.of(31L, 32L)),
+			new StubStoreDisputeFilePort.LinkCall(StoreDisputeFilePort.SELLER_REF_TYPE, disputeId, SELLER,
+				List.of(41L)));
+	}
+
+	@Test
+	@DisplayName("증빙 보기 주소는 구매자·그 판매자·관리자에게만 이 분쟁의 파일로 대리 발급하고, 남이나 다른 파일은 404다")
+	void evidenceViewUrlGuards() throws Exception {
+		long disputeId = idOf(create(ME, ITEM, "RETURN_REJECTED").andExpect(status().isCreated()));
+		postAs(STORE + "/seller/disputes/" + disputeId + "/response", SELLER,
+			"{\"statement\": \"소명합니다.\", \"evidenceFileIds\": [41]}").andExpect(status().isOk());
+
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/31/view-url", ME)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.fileId").value(31))
+			.andExpect(jsonPath("$.data.url").value("http://stub-file/files/31?X-Amz-Signature=stub-get"));
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/31/view-url", SELLER)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.url").isNotEmpty());
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/41/view-url", ADMIN)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.fileId").value(41));
+
+		disputeFilePort.clear();
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/31/view-url", OTHER)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_NOT_FOUND"));
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/31/view-url", OTHER_SELLER)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_NOT_FOUND"));
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/999/view-url", ME)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_NOT_FOUND"));
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/999/view-url", ADMIN)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_NOT_FOUND"));
+		assertThat(disputeFilePort.viewCalls()).isEmpty();
+
+		disputeFilePort.setUnavailable(true);
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/31/view-url", SELLER)
+			.andExpect(status().isServiceUnavailable());
+
+		disputeFilePort.failViewWith(StoreDisputeEvidenceNotFoundException::new);
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/31/view-url", SELLER)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_NOT_FOUND"));
+
+		mockMvc.perform(get(STORE + "/disputes/" + disputeId + "/evidence/31/view-url"))
+			.andExpect(status().isUnauthorized());
+
+		// 다른 분쟁에 실제로 첨부된 증빙 ID도 이 분쟁 경로로는 404로 막는다
+		disputeFilePort.clear();
+		postAs(STORE + "/disputes", ME, """
+			{"orderItemId": %d, "type": "NOT_RECEIVED", "statement": "다른 분쟁", "evidenceFileIds": [77]}"""
+			.formatted(ITEM))
+			.andExpect(status().isCreated());
+		disputeFilePort.clear();
+		getAs(STORE + "/disputes/" + disputeId + "/evidence/77/view-url", ME)
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_NOT_FOUND"));
+		assertThat(disputeFilePort.viewCalls()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("중복 증빙은 400이고, 증빙 연결이 실패하면 접수·소명이 롤백되고 알림도 보내지 않는다")
+	void evidenceLinkGuardsAndRollback() throws Exception {
+		postAs(STORE + "/disputes", ME, """
+			{"orderItemId": %d, "type": "RETURN_REJECTED", "statement": "중복 증빙", "evidenceFileIds": [31, 31]}"""
+			.formatted(ITEM))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_INVALID"));
+		assertThat(disputeRepository.count()).isZero();
+		assertThat(disputeFilePort.linkCalls()).isEmpty();
+
+		disputeFilePort.failLinkWith(StoreDisputeEvidenceForbiddenException::new);
+		create(ME, ITEM, "RETURN_REJECTED")
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_FORBIDDEN"));
+		assertThat(disputeRepository.count()).isZero();
+		verify(kafkaTemplate, never()).send(any(ProducerRecord.class));
+
+		disputeFilePort.failLinkWith(StoreDisputeEvidenceConflictException::new);
+		create(ME, ITEM, "RETURN_REJECTED")
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_CONFLICT"));
+		assertThat(disputeRepository.count()).isZero();
+
+		disputeFilePort.setUnavailable(true);
+		create(ME, ITEM, "RETURN_REJECTED").andExpect(status().isServiceUnavailable());
+		assertThat(disputeRepository.count()).isZero();
+
+		disputeFilePort.clear();
+		long disputeId = idOf(postAs(STORE + "/disputes", ME, """
+			{"orderItemId": %d, "type": "RETURN_REJECTED", "statement": "증빙 없음", "evidenceFileIds": []}"""
+			.formatted(ITEM))
+			.andExpect(status().isCreated()));
+		assertThat(disputeFilePort.linkCalls()).isEmpty();
+
+		disputeFilePort.setUnavailable(true);
+		postAs(STORE + "/seller/disputes/" + disputeId + "/response", SELLER,
+			"{\"statement\": \"증빙 연결 실패\", \"evidenceFileIds\": [41]}")
+			.andExpect(status().isServiceUnavailable());
+		assertThat(disputeRepository.findById(disputeId).orElseThrow().getStatus())
+			.isEqualTo(StoreDisputeStatus.SUBMITTED);
+
+		disputeFilePort.clear();
+		postAs(STORE + "/seller/disputes/" + disputeId + "/response", SELLER,
+			"{\"statement\": \"중복 증빙\", \"evidenceFileIds\": [41, 41]}")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_INVALID"));
+		assertThat(disputeRepository.findById(disputeId).orElseThrow().getStatus())
+			.isEqualTo(StoreDisputeStatus.SUBMITTED);
+		assertThat(disputeFilePort.linkCalls()).isEmpty();
+
+		disputeFilePort.failLinkWith(StoreDisputeEvidenceForbiddenException::new);
+		postAs(STORE + "/seller/disputes/" + disputeId + "/response", SELLER,
+			"{\"statement\": \"남의 증빙\", \"evidenceFileIds\": [41]}")
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_EVIDENCE_FORBIDDEN"));
+		assertThat(disputeRepository.findById(disputeId).orElseThrow().getSellerStatement()).isNull();
+
+		disputeFilePort.clear();
+		postAs(STORE + "/seller/disputes/" + disputeId + "/response", SELLER,
+			"{\"statement\": \"증빙 없는 소명\", \"evidenceFileIds\": []}")
+			.andExpect(status().isOk());
+		assertThat(disputeFilePort.linkCalls()).isEmpty();
 	}
 
 	@Test
@@ -164,7 +304,7 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 			start.await();
 			try {
 				disputeFacade.create(ME, new StoreDisputeCreateRequestDto(ITEM, StoreDisputeType.NOT_RECEIVED,
-					"받지 못했습니다.", List.of()));
+					"받지 못했습니다.", List.of(31L)));
 				return true;
 			} catch (StoreDisputeDuplicateException exception) {
 				return false;
@@ -181,6 +321,7 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 
 		assertThat(success).isEqualTo(1);
 		assertThat(disputeRepository.count()).isEqualTo(1);
+		assertThat(disputeFilePort.linkCalls()).hasSize(1);
 	}
 
 	private ResultActions create(long memberId, long orderItemId, String type) throws Exception {

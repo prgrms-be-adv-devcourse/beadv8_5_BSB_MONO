@@ -14,26 +14,35 @@ import com.bukang.inquiry.store.domain.exception.StoreDisputeNotFoundException;
 import com.bukang.inquiry.store.dto.StoreDisputeDecisionRequestDto;
 import com.bukang.inquiry.store.dto.StoreDisputeDto;
 import com.bukang.inquiry.store.dto.StoreDisputeSellerResponseRequestDto;
+import com.bukang.inquiry.store.out.StoreDisputeFilePort;
 import com.bukang.inquiry.store.out.StoreDisputeRepository;
 
 import lombok.RequiredArgsConstructor;
 
-// 스토어 분쟁의 저장 (CRC-43 M10). 다른 서비스 확인은 StoreDisputeFacade가 트랜잭션 밖에서 끝낸다
+// 스토어 분쟁의 저장 (CRC-43 M10, CRC-102). 주문·회원 확인은 Facade가 트랜잭션 밖에서 끝낸다
+// 증빙 연결은 분쟁 ID가 생긴 뒤 file-service 동기 PUT으로 묶어, 거절·장애 시 저장과 알림을 함께 되돌린다
+// (호출 성공 뒤 드물게 타임아웃·커밋 실패로 남는 고아 ACTIVE 파일은 pending-items 대조 대상)
 @Service
 @Transactional
 @RequiredArgsConstructor
 public class StoreDisputeCommand {
 	private final Clock clock;
 	private final StoreDisputeRepository disputeRepository;
+	private final StoreDisputeFilePort disputeFilePort;
 	private final EventPublisher eventPublisher;
 
 	// 같은 주문 상품·종류는 유일 제약으로 한 번만 저장한다. 동시에 두 번 접수해도 하나만 남는다
+	// 증빙 연결이 실패하면 트랜잭션을 되돌려 고아 분쟁이나 연결 없는 증빙이 남지 않게 한다 (CRC-102)
 	public StoreDisputeDto create(StoreDispute dispute) {
 		StoreDispute saved;
 		try {
 			saved = disputeRepository.saveAndFlush(dispute);
 		} catch (DataIntegrityViolationException exception) {
 			throw new StoreDisputeDuplicateException();
+		}
+		if (!saved.buyerEvidenceFileIdList().isEmpty()) {
+			disputeFilePort.linkEvidence(StoreDisputeFilePort.BUYER_REF_TYPE, saved.getId(),
+				saved.getBuyerMemberId(), saved.buyerEvidenceFileIdList());
 		}
 		eventPublisher.publish(StoreDisputeNotifications.received(saved));
 		return StoreDisputeDto.from(saved);
@@ -47,6 +56,10 @@ public class StoreDisputeCommand {
 			throw new StoreDisputeNotFoundException();
 		}
 		dispute.respondBySeller(request.statement(), request.evidenceFileIds(), now());
+		if (!dispute.sellerEvidenceFileIdList().isEmpty()) {
+			disputeFilePort.linkEvidence(StoreDisputeFilePort.SELLER_REF_TYPE, dispute.getId(),
+				sellerMemberId, dispute.sellerEvidenceFileIdList());
+		}
 		return StoreDisputeDto.from(dispute);
 	}
 

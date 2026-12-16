@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 
+import com.bukang.inquiry.out.file.FileClientConfig;
 import com.bukang.inquiry.out.member.FakeMemberAdminAdapter;
 import com.bukang.inquiry.out.member.FakeMemberNicknamesAdapter;
 import com.bukang.inquiry.out.member.FakeMemberSellerAdapter;
@@ -30,6 +31,9 @@ import com.bukang.inquiry.out.race.FakeRaceSellerAdapter;
 import com.bukang.inquiry.out.race.HttpRaceSellerAdapter;
 import com.bukang.inquiry.out.race.ProductClientConfig;
 import com.bukang.inquiry.out.race.RaceSellerPort;
+import com.bukang.inquiry.store.out.FakeStoreDisputeFileAdapter;
+import com.bukang.inquiry.store.out.HttpStoreDisputeFileAdapter;
+import com.bukang.inquiry.store.out.StoreDisputeFilePort;
 
 /**
  * 회원·상품 서비스 연결이 설정(mode)으로만 켜지는지 확인한다.
@@ -41,11 +45,13 @@ class InquiryAdapterConfigTest {
 		.withInitializer(context -> context.getBeanFactory()
 			.setConversionService(ApplicationConversionService.getSharedInstance()))
 		.withUserConfiguration(MemberClientConfig.class, ProductClientConfig.class, OrderClientConfig.class,
-			FakeMemberAdminAdapter.class, FakeMemberSellerAdapter.class, FakeMemberNicknamesAdapter.class,
-			FakeRaceSellerAdapter.class, FakeOrderLookupAdapter.class)
+			FileClientConfig.class, FakeMemberAdminAdapter.class, FakeMemberSellerAdapter.class,
+			FakeMemberNicknamesAdapter.class, FakeRaceSellerAdapter.class, FakeOrderLookupAdapter.class,
+			FakeStoreDisputeFileAdapter.class)
 		.withPropertyValues("inquiry.clients.timeout=2s", "inquiry.clients.member.base-url=http://localhost:8080",
 			"inquiry.clients.product.base-url=http://localhost:8085",
-			"inquiry.clients.order.base-url=http://localhost:8084");
+			"inquiry.clients.order.base-url=http://localhost:8084",
+			"inquiry.clients.file.base-url=http://localhost:8083");
 
 	@Test
 	@DisplayName("관리자 확인: mode가 http면 회원 서비스 어댑터만, fake면 가짜 어댑터만 등록된다")
@@ -81,18 +87,28 @@ class InquiryAdapterConfigTest {
 	}
 
 	@Test
-	@DisplayName("mode 설정이 빠지면 관리자 확인·판매자 조회 빈이 없다 (가짜로 열리지 않는다)")
+	@DisplayName("파일 서비스: mode가 http면 파일 서비스 어댑터만, fake면 가짜 어댑터만 등록된다")
+	void fileMode() {
+		runner.withPropertyValues("inquiry.clients.file.mode=http").run(context ->
+			assertThat(context).getBean(StoreDisputeFilePort.class).isInstanceOf(HttpStoreDisputeFileAdapter.class));
+		runner.withPropertyValues("inquiry.clients.file.mode=fake").run(context ->
+			assertThat(context).getBean(StoreDisputeFilePort.class).isInstanceOf(FakeStoreDisputeFileAdapter.class));
+	}
+
+	@Test
+	@DisplayName("mode 설정이 빠지면 관리자 확인·판매자 조회·파일 서비스 빈이 없다 (가짜로 열리지 않는다)")
 	void missingModeFailsClosed() {
 		runner.run(context -> assertThat(context)
 			.doesNotHaveBean(MemberAdminPort.class)
 			.doesNotHaveBean(MemberSellerPort.class)
 			.doesNotHaveBean(MemberNicknamesPort.class)
 			.doesNotHaveBean(RaceSellerPort.class)
-			.doesNotHaveBean(OrderLookupPort.class));
+			.doesNotHaveBean(OrderLookupPort.class)
+			.doesNotHaveBean(StoreDisputeFilePort.class));
 	}
 
 	@Test
-	@DisplayName("개발(dev) 설정은 회원·상품·주문 모두 fake, 운영(prod) 설정은 모두 http이고 컨테이너 이름으로 부른다")
+	@DisplayName("개발(dev) 설정은 회원·상품·주문·파일 모두 fake, 운영(prod) 설정은 모두 http이고 컨테이너 이름으로 부른다")
 	void profiles() throws Exception {
 		List<PropertySource<?>> dev = new YamlPropertySourceLoader()
 			.load("dev", new ClassPathResource("application-dev.yaml"));
@@ -103,6 +119,7 @@ class InquiryAdapterConfigTest {
 			assertThat(source.getProperty("inquiry.clients.member.mode")).isEqualTo("fake");
 			assertThat(source.getProperty("inquiry.clients.product.mode")).isEqualTo("fake");
 			assertThat(source.getProperty("inquiry.clients.order.mode")).isEqualTo("fake");
+			assertThat(source.getProperty("inquiry.clients.file.mode")).isEqualTo("fake");
 		});
 		assertThat(prod).anySatisfy(source -> {
 			assertThat(source.getProperty("inquiry.clients.member.mode")).isEqualTo("http");
@@ -114,6 +131,9 @@ class InquiryAdapterConfigTest {
 			assertThat(source.getProperty("inquiry.clients.order.mode")).isEqualTo("http");
 			assertThat(source.getProperty("inquiry.clients.order.base-url"))
 				.isEqualTo("http://bukang-order-service:8084");
+			assertThat(source.getProperty("inquiry.clients.file.mode")).isEqualTo("http");
+			assertThat(source.getProperty("inquiry.clients.file.base-url"))
+				.isEqualTo("http://bukang-file-service:8083");
 		});
 	}
 }

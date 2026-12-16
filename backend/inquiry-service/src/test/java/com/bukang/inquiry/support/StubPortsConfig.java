@@ -35,4 +35,9 @@ public class StubPortsConfig {
 	public StubStoreOrderItemLookupPort stubStoreOrderItemLookupPort() {
 		return new StubStoreOrderItemLookupPort();
 	}
+
+	@Bean
+	public StubStoreDisputeFilePort stubStoreDisputeFilePort() {
+		return new StubStoreDisputeFilePort();
+	}
 }

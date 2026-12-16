@@ -191,6 +191,42 @@ final class StoreDisputeApiExamples {
 		"message": "주문 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도해주세요.", "data": null }
 		""";
 
+	static final String EVIDENCE_VIEW_SUCCESS = """
+		{
+			"status": 200,
+			"message": "증빙 파일 보기 주소를 발급했습니다.",
+			"data": {
+				"fileId": 31,
+				"url": "https://crewrun-file.s3.ap-northeast-2.amazonaws.com/prod/files/evidence.png?X-Amz-Expires=1800"
+			}
+		}
+		""";
+
+	static final String EVIDENCE_INVALID = """
+		{ "status": 400, "code": "STORE_DISPUTE_EVIDENCE_INVALID", \
+		"message": "같은 증빙 파일을 두 번 첨부할 수 없습니다.", "data": null }
+		""";
+
+	static final String EVIDENCE_FORBIDDEN = """
+		{ "status": 403, "code": "STORE_DISPUTE_EVIDENCE_FORBIDDEN", \
+		"message": "본인이 올린 증빙 파일만 첨부할 수 있습니다.", "data": null }
+		""";
+
+	static final String EVIDENCE_NOT_FOUND = """
+		{ "status": 404, "code": "STORE_DISPUTE_EVIDENCE_NOT_FOUND", \
+		"message": "증빙 파일을 찾을 수 없습니다.", "data": null }
+		""";
+
+	static final String EVIDENCE_CONFLICT = """
+		{ "status": 409, "code": "STORE_DISPUTE_EVIDENCE_CONFLICT", \
+		"message": "업로드가 완료되지 않았거나 이미 다른 곳에 연결된 증빙 파일입니다.", "data": null }
+		""";
+
+	static final String FILE_UNAVAILABLE = """
+		{ "status": 503, "code": "INQUIRY_EXTERNAL_SERVICE_UNAVAILABLE", \
+		"message": "파일 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도해주세요.", "data": null }
+		""";
+
 	private StoreDisputeApiExamples() {
 	}
 }

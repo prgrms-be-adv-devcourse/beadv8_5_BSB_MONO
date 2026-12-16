@@ -19,6 +19,7 @@ import com.bukang.inquiry.store.domain.StoreDisputeStatus;
 import com.bukang.inquiry.store.dto.StoreDisputeCreateRequestDto;
 import com.bukang.inquiry.store.dto.StoreDisputeDecisionRequestDto;
 import com.bukang.inquiry.store.dto.StoreDisputeDto;
+import com.bukang.inquiry.store.dto.StoreDisputeEvidenceViewDto;
 import com.bukang.inquiry.store.dto.StoreDisputeSellerResponseRequestDto;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,23 +48,33 @@ public class ApiV1StoreDisputeController {
 	@ApiResponses({
 		@ApiResponse(responseCode = "201", description = "접수 성공",
 			content = @Content(examples = @ExampleObject(value = StoreDisputeApiExamples.CREATE_SUCCESS))),
-		@ApiResponse(responseCode = "400", description = "입력값 검증 실패",
-			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.INVALID_INPUT))),
+		@ApiResponse(responseCode = "400", description = "입력값 검증 실패 또는 증빙 파일 형식·중복·용도 오류",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "입력값 검증 실패", value = StoreDisputeApiExamples.INVALID_INPUT),
+				@ExampleObject(name = "증빙 파일 오류", value = StoreDisputeApiExamples.EVIDENCE_INVALID)
+			})),
 		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
 			content = @Content(schema = @Schema(implementation = RsData.class),
 				examples = @ExampleObject(value = StoreDisputeApiExamples.LOGIN_REQUIRED))),
-		@ApiResponse(responseCode = "404", description = "주문 상품이 없거나 내 주문 상품이 아님",
+		@ApiResponse(responseCode = "403", description = "본인이 올리지 않은 증빙 파일",
 			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.ORDER_ITEM_NOT_FOUND))),
-		@ApiResponse(responseCode = "409", description = "접수할 수 없는 상태이거나 이미 접수함",
+				examples = @ExampleObject(value = StoreDisputeApiExamples.EVIDENCE_FORBIDDEN))),
+		@ApiResponse(responseCode = "404", description = "주문 상품이 없거나 내 주문 상품이 아님, 또는 증빙 파일 없음",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "주문 상품 없음", value = StoreDisputeApiExamples.ORDER_ITEM_NOT_FOUND),
+				@ExampleObject(name = "증빙 파일 없음", value = StoreDisputeApiExamples.EVIDENCE_NOT_FOUND)
+			})),
+		@ApiResponse(responseCode = "409", description = "접수할 수 없는 상태이거나 이미 접수함, 또는 연결할 수 없는 증빙 파일",
 			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
 				@ExampleObject(name = "접수 조건 아님", value = StoreDisputeApiExamples.NOT_ALLOWED),
-				@ExampleObject(name = "이미 접수함", value = StoreDisputeApiExamples.DUPLICATE)
+				@ExampleObject(name = "이미 접수함", value = StoreDisputeApiExamples.DUPLICATE),
+				@ExampleObject(name = "증빙 파일 상태 충돌", value = StoreDisputeApiExamples.EVIDENCE_CONFLICT)
 			})),
-		@ApiResponse(responseCode = "503", description = "주문 서비스에 연결하지 못함",
-			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.ORDER_UNAVAILABLE)))
+		@ApiResponse(responseCode = "503", description = "주문 또는 파일 서비스에 연결하지 못함",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "주문 서비스 오류", value = StoreDisputeApiExamples.ORDER_UNAVAILABLE),
+				@ExampleObject(name = "파일 서비스 오류", value = StoreDisputeApiExamples.FILE_UNAVAILABLE)
+			}))
 	})
 	public ResponseEntity<RsData<StoreDisputeDto>> create(
 		@LoginMemberId long memberId,
@@ -108,6 +119,35 @@ public class ApiV1StoreDisputeController {
 			.body(RsData.of(HttpStatus.OK, "분쟁을 조회했습니다.", storeDisputeFacade.findOne(memberId, disputeId)));
 	}
 
+	@GetMapping("/disputes/{disputeId}/evidence/{fileId}/view-url")
+	@Operation(summary = "분쟁 증빙 보기 주소 발급",
+		description = "구매자 본인, 그 판매자, 관리자만 이 분쟁에 첨부된 증빙 파일의 30분 유효 보기 주소(presigned GET URL)를 받는다. "
+			+ "볼 수 없는 분쟁이나 이 분쟁에 첨부되지 않은 파일은 404다.")
+	@ApiResponses({
+		@ApiResponse(responseCode = "200", description = "발급 성공",
+			content = @Content(examples = @ExampleObject(value = StoreDisputeApiExamples.EVIDENCE_VIEW_SUCCESS))),
+		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreDisputeApiExamples.LOGIN_REQUIRED))),
+		@ApiResponse(responseCode = "404", description = "분쟁이 없거나 볼 수 없음, 또는 이 분쟁의 증빙 파일이 아님",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "분쟁 없음", value = StoreDisputeApiExamples.DISPUTE_NOT_FOUND),
+				@ExampleObject(name = "증빙 파일 없음", value = StoreDisputeApiExamples.EVIDENCE_NOT_FOUND)
+			})),
+		@ApiResponse(responseCode = "503", description = "회원 또는 파일 서비스에 연결하지 못함",
+			content = @Content(schema = @Schema(implementation = RsData.class),
+				examples = @ExampleObject(value = StoreDisputeApiExamples.FILE_UNAVAILABLE)))
+	})
+	public ResponseEntity<RsData<StoreDisputeEvidenceViewDto>> evidenceViewUrl(
+		@LoginMemberId long memberId,
+		@Parameter(description = "분쟁 ID", example = "1") @PathVariable long disputeId,
+		@Parameter(description = "증빙 파일 ID", example = "31") @PathVariable long fileId
+	) {
+		return ResponseEntity.ok()
+			.body(RsData.of(HttpStatus.OK, "증빙 파일 보기 주소를 발급했습니다.",
+				storeDisputeFacade.evidenceViewUrl(memberId, disputeId, fileId)));
+	}
+
 	@GetMapping("/seller/disputes")
 	@Operation(summary = "판매자에게 접수된 분쟁 목록", description = "X-Member-Id 헤더의 판매자 주문 상품에 접수된 분쟁을 최신순으로 돌려준다.")
 	@ApiResponses({
@@ -128,18 +168,30 @@ public class ApiV1StoreDisputeController {
 	@ApiResponses({
 		@ApiResponse(responseCode = "200", description = "소명 성공",
 			content = @Content(examples = @ExampleObject(value = StoreDisputeApiExamples.RESPOND_SUCCESS))),
-		@ApiResponse(responseCode = "400", description = "입력값 검증 실패",
-			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.RESPOND_INVALID_INPUT))),
+		@ApiResponse(responseCode = "400", description = "입력값 검증 실패 또는 증빙 파일 형식·중복·용도 오류",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "입력값 검증 실패", value = StoreDisputeApiExamples.RESPOND_INVALID_INPUT),
+				@ExampleObject(name = "증빙 파일 오류", value = StoreDisputeApiExamples.EVIDENCE_INVALID)
+			})),
 		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
 			content = @Content(schema = @Schema(implementation = RsData.class),
 				examples = @ExampleObject(value = StoreDisputeApiExamples.LOGIN_REQUIRED))),
-		@ApiResponse(responseCode = "404", description = "분쟁이 없거나 내 분쟁이 아님",
+		@ApiResponse(responseCode = "403", description = "본인이 올리지 않은 증빙 파일",
 			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.DISPUTE_NOT_FOUND))),
-		@ApiResponse(responseCode = "409", description = "이미 소명했거나 판단이 끝남",
+				examples = @ExampleObject(value = StoreDisputeApiExamples.EVIDENCE_FORBIDDEN))),
+		@ApiResponse(responseCode = "404", description = "분쟁이 없거나 내 분쟁이 아님, 또는 증빙 파일 없음",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "분쟁 없음", value = StoreDisputeApiExamples.DISPUTE_NOT_FOUND),
+				@ExampleObject(name = "증빙 파일 없음", value = StoreDisputeApiExamples.EVIDENCE_NOT_FOUND)
+			})),
+		@ApiResponse(responseCode = "409", description = "이미 소명했거나 판단이 끝남, 또는 연결할 수 없는 증빙 파일",
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "상태 충돌", value = StoreDisputeApiExamples.STATE_CONFLICT),
+				@ExampleObject(name = "증빙 파일 상태 충돌", value = StoreDisputeApiExamples.EVIDENCE_CONFLICT)
+			})),
+		@ApiResponse(responseCode = "503", description = "파일 서비스에 연결하지 못함",
 			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.STATE_CONFLICT)))
+				examples = @ExampleObject(value = StoreDisputeApiExamples.FILE_UNAVAILABLE)))
 	})
 	public ResponseEntity<RsData<StoreDisputeDto>> respondBySeller(
 		@LoginMemberId long memberId,

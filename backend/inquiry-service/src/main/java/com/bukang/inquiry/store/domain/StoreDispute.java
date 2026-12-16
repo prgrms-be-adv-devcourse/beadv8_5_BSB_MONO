@@ -2,10 +2,12 @@ package com.bukang.inquiry.store.domain;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 
 import com.bukang.common.global.jpa.entity.BaseIdAndTime;
+import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceInvalidException;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeRefundAmountInvalidException;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeStateConflictException;
 
@@ -147,6 +149,20 @@ public class StoreDispute extends BaseIdAndTime {
 		return buyerMemberId == memberId || sellerMemberId == memberId;
 	}
 
+	// 이 분쟁의 구매자·판매자 증빙 중 하나인지 확인한다 (다른 분쟁·기록증 파일 대리 조회 차단)
+	public boolean hasEvidenceFile(long fileId) {
+		return buyerEvidenceFileIdList().contains(fileId) || sellerEvidenceFileIdList().contains(fileId);
+	}
+
+	public static void validateEvidenceFileIds(List<Long> fileIds) {
+		if (fileIds == null || fileIds.isEmpty()) {
+			return;
+		}
+		if (new HashSet<>(fileIds).size() != fileIds.size()) {
+			throw new StoreDisputeEvidenceInvalidException("같은 증빙 파일을 두 번 첨부할 수 없습니다.");
+		}
+	}
+
 	public List<Long> buyerEvidenceFileIdList() {
 		return split(buyerEvidenceFileIds);
 	}
@@ -159,6 +175,7 @@ public class StoreDispute extends BaseIdAndTime {
 		if (fileIds == null || fileIds.isEmpty()) {
 			return null;
 		}
+		validateEvidenceFileIds(fileIds);
 		return fileIds.stream().map(String::valueOf).collect(Collectors.joining(","));
 	}
 

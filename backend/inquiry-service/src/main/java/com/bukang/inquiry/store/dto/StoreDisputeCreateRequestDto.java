@@ -27,7 +27,8 @@ public record StoreDisputeCreateRequestDto(
 	@Size(max = StoreDispute.MAX_STATEMENT_LENGTH, message = "분쟁 내용은 1000자 이하로 작성해주세요.")
 	String statement,
 
-	@Schema(description = "증빙 파일 ID (최대 5개, 파일 서비스에 올린 파일)", example = "[31, 32]")
+	@Schema(description = "증빙 파일 ID (최대 5개, 파일 서비스에 DISPUTE_EVIDENCE로 올리고 업로드 확인을 마친 파일)",
+		example = "[31, 32]")
 	@Size(max = StoreDispute.MAX_EVIDENCE_FILES, message = "증빙 파일은 5개까지 올릴 수 있습니다.")
 	List<@NotNull @Positive Long> evidenceFileIds
 ) {

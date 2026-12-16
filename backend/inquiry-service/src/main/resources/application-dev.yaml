@@ -30,6 +30,9 @@ inquiry:
     order:
       mode: fake
       base-url: http://localhost:8084
+    file:
+      mode: fake
+      base-url: http://localhost:8083
 
 logging:
   level:
