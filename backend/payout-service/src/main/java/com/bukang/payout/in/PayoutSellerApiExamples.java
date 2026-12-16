@@ -151,7 +151,7 @@ final class PayoutSellerApiExamples {
 					"completedAt": null,
 					"virtualBankName": "국민은행",
 					"virtualAccountNumber": "X6000123456789",
-					"dueDate": "2026-12-02"
+					"dueDate": "2026-12-01"
 				}
 			]
 		}

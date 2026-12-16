@@ -467,7 +467,7 @@ class ApiV1PayoutSellerControllerTest {
 			.andExpect(jsonPath("$.data[0].completedAt").value(nullValue()))
 			.andExpect(jsonPath("$.data[0].virtualBankName").value("국민은행"))
 			.andExpect(jsonPath("$.data[0].virtualAccountNumber").value("X6000123456789"))
-			.andExpect(jsonPath("$.data[0].dueDate").value("2026-11-02"))
+			.andExpect(jsonPath("$.data[0].dueDate").value("2026-11-01"))
 			.andExpect(jsonPath("$.data[2].virtualAccountNumber").value(nullValue()))
 			.andExpect(jsonPath("$.data[2].reasonType").value("대회_취소"))
 			.andExpect(jsonPath("$.data[2].status").value("회수_완료"))
@@ -499,7 +499,7 @@ class ApiV1PayoutSellerControllerTest {
 						.optional().type(JsonFieldType.STRING),
 					fieldWithPath("data[].virtualAccountNumber").description("청구 전용 가상계좌 번호. 판매자는 청구 금액을 "
 						+ "이 계좌로 보낸다 (아직 발급 전이면 null)").optional().type(JsonFieldType.STRING),
-					fieldWithPath("data[].dueDate").description("청구 입금 기한 (상계 실패일 + 30일, yyyy-MM-dd). "
+					fieldWithPath("data[].dueDate").description("청구 입금 기한 (상계 실패일을 1일째로 세어 30일째, yyyy-MM-dd). "
 						+ "가상계좌 유효기간과 다르다")
 				)));
 	}
