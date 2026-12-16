@@ -24,7 +24,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = PROTECTED)
-@Table(name = "member_address", indexes = @Index(name = "idx_member_address_member", columnList = "member_id"))
+@Table(name = "MEMBER_ADDRESS", indexes = @Index(name = "idx_member_address_member", columnList = "member_id"))
 public class MemberAddress {
 	public static final int MAX_PER_MEMBER = 10;
 
@@ -93,6 +93,6 @@ public class MemberAddress {
 
 	// 요청 DTO에서 다듬은 값 묶음
 	public record Fields(String recipientName, String recipientPhone, String zipcode, String address,
-						 String addressDetail, String deliveryRequest) {
+		String addressDetail, String deliveryRequest) {
 	}
 }

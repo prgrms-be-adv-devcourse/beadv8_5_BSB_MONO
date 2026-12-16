@@ -1,5 +1,6 @@
 package com.bukang.member.address.app;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -12,6 +13,7 @@ import com.bukang.member.address.domain.exception.MemberAddressNotFoundException
 import com.bukang.member.address.dto.MemberAddressDto;
 import com.bukang.member.address.dto.MemberAddressRequestDto;
 import com.bukang.member.address.out.MemberAddressRepository;
+import com.bukang.member.app.ClockTimes;
 import com.bukang.member.out.MemberRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -25,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 @Transactional
 @RequiredArgsConstructor
 public class MemberAddressCommand {
+	private final Clock clock;
 	private final MemberRepository memberRepository;
 	private final MemberAddressRepository addressRepository;
 
@@ -34,7 +37,7 @@ public class MemberAddressCommand {
 		if (count >= MemberAddress.MAX_PER_MEMBER) {
 			throw new MemberAddressLimitExceededException();
 		}
-		LocalDateTime now = LocalDateTime.now();
+		LocalDateTime now = ClockTimes.now(clock);
 		MemberAddress address = addressRepository.save(new MemberAddress(memberId, request.toFields(), now));
 		// 첫 배송지는 늘 기본 배송지다
 		if (count == 0 || request.isDefaultAddress()) {
@@ -46,14 +49,14 @@ public class MemberAddressCommand {
 	public MemberAddressDto modify(long memberId, long addressId, MemberAddressRequestDto request) {
 		memberRepository.getActiveForUpdate(memberId);
 		MemberAddress address = getOwned(memberId, addressId);
-		address.modify(request.toFields(), LocalDateTime.now());
+		address.modify(request.toFields(), ClockTimes.now(clock));
 		return MemberAddressDto.from(address);
 	}
 
 	public MemberAddressDto makeDefault(long memberId, long addressId) {
 		memberRepository.getActiveForUpdate(memberId);
 		MemberAddress address = getOwned(memberId, addressId);
-		changeDefault(memberId, address, LocalDateTime.now());
+		changeDefault(memberId, address, ClockTimes.now(clock));
 		return MemberAddressDto.from(address);
 	}
 
@@ -66,7 +69,7 @@ public class MemberAddressCommand {
 			addressRepository.findAllByMemberIdOrderByDefaultAddressDescIdDesc(memberId).stream()
 				.filter(other -> other.getId() != addressId)
 				.findFirst()
-				.ifPresent(next -> next.markDefault(true, LocalDateTime.now()));
+				.ifPresent(next -> next.markDefault(true, ClockTimes.now(clock)));
 		}
 	}
 

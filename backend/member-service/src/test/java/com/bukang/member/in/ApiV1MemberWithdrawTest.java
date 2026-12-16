@@ -43,6 +43,9 @@ import com.bukang.common.shared.member.event.MemberModifiedEvent;
 import com.bukang.common.shared.member.web.MemberIdHeader;
 import com.bukang.common.shared.seller.domain.SellerStatus;
 import com.bukang.common.shared.seller.event.SellerChangedEvent;
+import com.bukang.member.address.app.MemberAddressCommand;
+import com.bukang.member.address.dto.MemberAddressRequestDto;
+import com.bukang.member.address.out.MemberAddressRepository;
 import com.bukang.member.app.MemberFacade;
 import com.bukang.member.app.SellerFacade;
 import com.bukang.member.domain.Gender;
@@ -99,6 +102,10 @@ class ApiV1MemberWithdrawTest {
 
 	@Autowired
 	private SellerRepository sellerRepository;
+	@Autowired
+	private MemberAddressCommand memberAddressCommand;
+	@Autowired
+	private MemberAddressRepository memberAddressRepository;
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
@@ -133,6 +140,7 @@ class ApiV1MemberWithdrawTest {
 
 	@AfterEach
 	void tearDown() {
+		memberAddressRepository.deleteAll();
 		// 판매자 신청·동의 기록이 회원을 참조하므로(FK) 먼저 지운다
 		sellerRepository.deleteAll();
 		termsAgreementRepository.deleteAll();
@@ -327,6 +335,18 @@ class ApiV1MemberWithdrawTest {
 		assertThat(applicationEvents.stream(SellerChangedEvent.class))
 			.extracting(SellerChangedEvent::status)
 			.containsExactly(SellerStatus.PENDING, SellerStatus.REJECTED);
+	}
+
+
+	@Test
+	@DisplayName("탈퇴하면 배송지(주소록)를 지운다 (CRC-38)")
+	void withdrawDeletesAddresses() throws Exception {
+		memberAddressCommand.create(memberId, new MemberAddressRequestDto("김러너", "010-1234-5678", "04700",
+			"서울 성동구 왕십리로 00", "101동 1001호", null, true));
+
+		withdraw(memberId).andExpect(status().isOk());
+
+		assertThat(memberAddressRepository.countByMemberId(memberId)).isZero();
 	}
 
 	@Test
