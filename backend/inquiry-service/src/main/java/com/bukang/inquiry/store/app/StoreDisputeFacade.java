@@ -48,7 +48,10 @@ public class StoreDisputeFacade {
 		StoreOrderItem item = orderItemLookupPort.findOrderItem(request.orderItemId())
 			.filter(found -> found.buyerMemberId() == buyerMemberId)
 			.orElseThrow(StoreDisputeOrderItemNotFoundException::new);
-		boolean allowed = request.type() == StoreDisputeType.RETURN_REJECTED ? item.returnRejected() : item.shipped();
+		boolean allowed = switch (request.type()) {
+			case RETURN_REJECTED -> item.returnRejected();
+			case NOT_RECEIVED -> item.shipped();
+		};
 		if (!allowed) {
 			throw new StoreDisputeNotAllowedException();
 		}

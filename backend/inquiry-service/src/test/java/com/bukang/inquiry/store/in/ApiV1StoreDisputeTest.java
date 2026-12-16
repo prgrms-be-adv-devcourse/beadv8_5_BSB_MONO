@@ -12,7 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -20,18 +20,24 @@ import java.util.concurrent.Future;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.bukang.inquiry.store.app.StoreDisputeFacade;
+import com.bukang.inquiry.store.domain.StoreDisputeDecision;
 import com.bukang.inquiry.store.domain.StoreDisputeStatus;
 import com.bukang.inquiry.store.domain.StoreDisputeType;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeDuplicateException;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceConflictException;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceForbiddenException;
 import com.bukang.inquiry.store.domain.exception.StoreDisputeEvidenceNotFoundException;
+import com.bukang.inquiry.store.domain.exception.StoreDisputeStateConflictException;
 import com.bukang.inquiry.store.dto.StoreDisputeCreateRequestDto;
+import com.bukang.inquiry.store.dto.StoreDisputeDecisionRequestDto;
+import com.bukang.inquiry.store.dto.StoreDisputeSellerResponseRequestDto;
 import com.bukang.inquiry.store.out.StoreDisputeFilePort;
 import com.bukang.inquiry.store.out.StoreDisputeRepository;
 import com.bukang.inquiry.store.out.StoreOrderItem;
@@ -87,7 +93,17 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 			.andExpect(jsonPath("$.data.decision").value("REFUND"))
 			.andExpect(jsonPath("$.data.refundAmount").value(30000))
 			.andExpect(jsonPath("$.data.refundStatus").value("PENDING"));
-		verify(kafkaTemplate, timeout(3000).times(3)).send(any(ProducerRecord.class));
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<ProducerRecord<String, String>> captor = ArgumentCaptor.forClass(ProducerRecord.class);
+		verify(kafkaTemplate, timeout(3000).times(3)).send(captor.capture());
+		List<ProducerRecord<String, String>> sent = captor.getAllValues();
+		assertThat(sent.get(0).key()).isEqualTo(String.valueOf(SELLER));
+		assertThat(sent.get(0).value()).contains("INQUIRY_RECEIVED")
+			.contains("/seller/store/disputes/" + disputeId);
+		assertThat(sent.subList(1, 3)).extracting(ProducerRecord::key)
+			.containsExactlyInAnyOrder(String.valueOf(ME), String.valueOf(SELLER));
+		assertThat(sent.subList(1, 3)).allSatisfy(record ->
+			assertThat(record.value()).contains("INQUIRY_ANSWERED"));
 
 		getAs(STORE + "/disputes/" + disputeId, ME)
 			.andExpect(jsonPath("$.data.decisionReason").value("개봉만으로는 사용으로 보지 않습니다."));
@@ -271,6 +287,9 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_REFUND_AMOUNT_INVALID"));
 		decide(ADMIN, disputeId, "REFUND", null).andExpect(status().isBadRequest());
+		decide(ADMIN, disputeId, "DISMISS", 1000L)
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("STORE_DISPUTE_REFUND_AMOUNT_INVALID"));
 
 		decide(ADMIN, disputeId, "DISMISS", null)
 			.andExpect(status().isOk())
@@ -294,34 +313,74 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 		assertThat(disputeRepository.count()).isZero();
 	}
 
-	@Test
+	@RepeatedTest(3)
 	@DisplayName("같은 주문 상품에 같은 분쟁을 동시에 접수해도 하나만 저장된다")
 	void concurrentCreate() throws Exception {
-		CountDownLatch start = new CountDownLatch(1);
+		CyclicBarrier start = new CyclicBarrier(2);
 		ExecutorService pool = Executors.newFixedThreadPool(2);
-		List<Future<Boolean>> results = new ArrayList<>();
-		Callable<Boolean> task = () -> {
-			start.await();
-			try {
-				disputeFacade.create(ME, new StoreDisputeCreateRequestDto(ITEM, StoreDisputeType.NOT_RECEIVED,
-					"받지 못했습니다.", List.of(31L)));
-				return true;
-			} catch (StoreDisputeDuplicateException exception) {
-				return false;
+		try {
+			List<Future<Boolean>> results = new ArrayList<>();
+			Callable<Boolean> task = () -> {
+				start.await();
+				try {
+					disputeFacade.create(ME, new StoreDisputeCreateRequestDto(ITEM, StoreDisputeType.NOT_RECEIVED,
+						"받지 못했습니다.", List.of(31L)));
+					return true;
+				} catch (StoreDisputeDuplicateException exception) {
+					return false;
+				}
+			};
+			results.add(pool.submit(task));
+			results.add(pool.submit(task));
+			int success = 0;
+			for (Future<Boolean> result : results) {
+				success += result.get() ? 1 : 0;
 			}
-		};
-		results.add(pool.submit(task));
-		results.add(pool.submit(task));
-		start.countDown();
-		int success = 0;
-		for (Future<Boolean> result : results) {
-			success += result.get() ? 1 : 0;
-		}
-		pool.shutdown();
 
-		assertThat(success).isEqualTo(1);
-		assertThat(disputeRepository.count()).isEqualTo(1);
-		assertThat(disputeFilePort.linkCalls()).hasSize(1);
+			assertThat(success).isEqualTo(1);
+			assertThat(disputeRepository.count()).isEqualTo(1);
+			assertThat(disputeFilePort.linkCalls()).hasSize(1);
+		} finally {
+			pool.shutdown();
+		}
+	}
+
+	@RepeatedTest(3)
+	@DisplayName("판매자 소명과 관리자 판단이 동시에 와도 행 잠금으로 판단 상태가 덮이지 않는다")
+	void concurrentRespondAndDecide() throws Exception {
+		long disputeId = idOf(create(ME, ITEM, "RETURN_REJECTED").andExpect(status().isCreated()));
+		CyclicBarrier start = new CyclicBarrier(2);
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try {
+			Future<Boolean> sellerRespond = pool.submit(() -> {
+				start.await();
+				try {
+					disputeFacade.respondBySeller(SELLER, disputeId,
+						new StoreDisputeSellerResponseRequestDto("소명합니다.", List.of()));
+					return true;
+				} catch (StoreDisputeStateConflictException exception) {
+					return false;
+				}
+			});
+			Future<Boolean> adminDecide = pool.submit(() -> {
+				start.await();
+				disputeFacade.decide(ADMIN, disputeId,
+					new StoreDisputeDecisionRequestDto(StoreDisputeDecision.DISMISS, null, "기각합니다."));
+				return true;
+			});
+
+			boolean responded = sellerRespond.get();
+			assertThat(adminDecide.get()).isTrue();
+			var saved = disputeRepository.findById(disputeId).orElseThrow();
+			assertThat(saved.getStatus()).isEqualTo(StoreDisputeStatus.DECIDED);
+			if (responded) {
+				assertThat(saved.getSellerStatement()).isEqualTo("소명합니다.");
+			} else {
+				assertThat(saved.getSellerStatement()).isNull();
+			}
+		} finally {
+			pool.shutdown();
+		}
 	}
 
 	private ResultActions create(long memberId, long orderItemId, String type) throws Exception {

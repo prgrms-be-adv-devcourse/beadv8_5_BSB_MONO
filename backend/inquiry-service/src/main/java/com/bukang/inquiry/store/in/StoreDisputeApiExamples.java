@@ -101,7 +101,7 @@ final class StoreDisputeApiExamples {
 				"buyerEvidenceFileIds": [31, 32],
 				"sellerStatement": "반송된 제품에 착용 흔적이 있어 반품을 거절했습니다.",
 				"sellerEvidenceFileIds": [],
-				"sellerRespondedAt": null,
+				"sellerRespondedAt": "2026-12-16T16:00:00",
 				"decision": null,
 				"refundAmount": null,
 				"decisionReason": null,

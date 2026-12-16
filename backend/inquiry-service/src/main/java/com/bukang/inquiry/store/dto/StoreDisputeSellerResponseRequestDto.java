@@ -20,6 +20,6 @@ public record StoreDisputeSellerResponseRequestDto(
 	@Schema(description = "증빙 파일 ID (최대 5개, 파일 서비스에 DISPUTE_EVIDENCE로 올리고 업로드 확인을 마친 파일)",
 		example = "[41]")
 	@Size(max = StoreDispute.MAX_EVIDENCE_FILES, message = "증빙 파일은 5개까지 올릴 수 있습니다.")
-	List<@NotNull @Positive Long> evidenceFileIds
+	List<@NotNull(message = "증빙 파일 ID를 입력해주세요.") @Positive(message = "증빙 파일 ID는 1 이상이어야 합니다.") Long> evidenceFileIds
 ) {
 }
