@@ -44,6 +44,7 @@ order:
   clients:
     product:
       mode: http
+      store-mode: disabled
       base-url: http://bukang-product-service:8085
     payout:
       mode: http
