@@ -47,6 +47,12 @@ public record InquiryCreateRequestDto(
 	}
 
 	@JsonIgnore
+	@AssertTrue(message = "스토어 상품 문의는 상품 문의로 보내주세요.")
+	public boolean isNotStoreProduct() {
+		return type != InquiryType.STORE_PRODUCT;
+	}
+
+	@JsonIgnore
 	@AssertTrue(message = "주문을 고르면 대회도 함께 보내주세요.")
 	public boolean isRaceSentWithOrder() {
 		return orderId == null || raceId != null;

@@ -38,7 +38,18 @@ public class InquiryCommandUseCase {
 	// 판매자 담당 문의면 그 대회 판매자에게 알린다. 관리자 담당 문의는 알림이 없다
 	@Transactional
 	public InquiryDto create(InquiryDraft draft) {
-		Inquiry inquiry = inquiryRepository.save(Inquiry.create(draft));
+		return save(Inquiry.create(draft));
+	}
+
+	// 스토어 상품 문의는 언제나 판매자 담당이라 그 상품 판매자에게 알린다 (CRC-42 M09)
+	@Transactional
+	public InquiryDto createForStoreProduct(long memberId, long productId, long sellerMemberId, String title,
+		String body) {
+		return save(Inquiry.createForStoreProduct(memberId, productId, sellerMemberId, title, body));
+	}
+
+	private InquiryDto save(Inquiry newInquiry) {
+		Inquiry inquiry = inquiryRepository.save(newInquiry);
 		if (inquiry.isSellerAssigned()) {
 			eventPublisher.publish(InquiryNotifications.received(inquiry));
 		}

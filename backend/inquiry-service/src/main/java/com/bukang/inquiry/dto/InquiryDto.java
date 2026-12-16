@@ -15,6 +15,7 @@ public record InquiryDto(
 	@Schema(description = "문의 ID", example = "12") long id,
 	@Schema(description = "대회 ID (판매자 문의는 null)", example = "1", nullable = true) Long raceId,
 	@Schema(description = "주문 ID (판매자 문의는 null)", example = "500", nullable = true) Long orderId,
+	@Schema(description = "스토어 상품 ID (스토어 상품 문의만 채운다)", example = "null", nullable = true) Long productId,
 	@Schema(description = "문의 종류", example = "RACE_VENUE") InquiryType type,
 	@Schema(description = "담당. SELLER 판매자 / ADMIN 관리자", example = "SELLER") InquiryAssignee assignee,
 	@Schema(description = "제목", example = "주차는 어디에 하나요") String title,
@@ -29,14 +30,15 @@ public record InquiryDto(
 		nullable = true) InquiryOrderDto order
 ) {
 	public static InquiryDto from(Inquiry inquiry) {
-		return new InquiryDto(inquiry.getId(), inquiry.getRaceId(), inquiry.getOrderId(), inquiry.getType(),
+		return new InquiryDto(inquiry.getId(), inquiry.getRaceId(), inquiry.getOrderId(), inquiry.getProductId(),
+			inquiry.getType(),
 			inquiry.getAssignee(), inquiry.getTitle(), inquiry.getBody(), inquiry.getStatus(), inquiry.getAnswer(),
 			inquiry.getAnsweredAt(), inquiry.getCreateDate(), null, null);
 	}
 
 	// 판매자·관리자 화면용: 닉네임과 주문 정보를 채운 사본
 	public InquiryDto withManageInfo(String memberNickname, InquiryOrderDto order) {
-		return new InquiryDto(id, raceId, orderId, type, assignee, title, body, status, answer, answeredAt,
+		return new InquiryDto(id, raceId, orderId, productId, type, assignee, title, body, status, answer, answeredAt,
 			createDate, memberNickname, order);
 	}
 }

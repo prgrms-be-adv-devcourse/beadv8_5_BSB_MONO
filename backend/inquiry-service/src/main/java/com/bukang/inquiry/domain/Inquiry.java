@@ -42,6 +42,10 @@ public class Inquiry extends BaseIdAndTime {
 	@Column(name = "order_id")
 	private Long orderId;
 
+	// 스토어 상품 문의(STORE_PRODUCT)만 채운다. 대회·주문은 비어 있다 (CRC-42 M09)
+	@Column(name = "product_id")
+	private Long productId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 30)
 	private InquiryType type;
@@ -89,6 +93,14 @@ public class Inquiry extends BaseIdAndTime {
 		inquiry.title = title;
 		inquiry.body = body;
 		inquiry.status = InquiryStatus.WAITING;
+		return inquiry;
+	}
+
+	// 스토어 상품 문의. 상품 서비스에서 받은 판매자에게 간다. 구매 이력은 보지 않는다 (CRC-42 M09)
+	public static Inquiry createForStoreProduct(long memberId, long productId, long sellerMemberId, String title,
+		String body) {
+		Inquiry inquiry = create(memberId, null, null, InquiryType.STORE_PRODUCT, sellerMemberId, title, body);
+		inquiry.productId = productId;
 		return inquiry;
 	}
 
