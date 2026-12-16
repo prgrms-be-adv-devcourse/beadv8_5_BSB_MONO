@@ -10,7 +10,7 @@ CREATE TABLE member_address (
 	address VARCHAR(255) NOT NULL,
 	address_detail VARCHAR(255),
 	delivery_request VARCHAR(100),
-	is_default BOOLEAN NOT NULL,
+	is_default BIT(1) NOT NULL,
 	created_at DATETIME(6) NOT NULL,
 	updated_at DATETIME(6) NOT NULL,
 	PRIMARY KEY (address_id)

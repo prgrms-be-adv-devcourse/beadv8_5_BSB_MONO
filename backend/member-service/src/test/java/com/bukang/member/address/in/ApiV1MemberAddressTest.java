@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.bukang.common.shared.member.web.MemberIdHeader;
 import com.bukang.member.address.app.MemberAddressCommand;
+import com.bukang.member.address.domain.exception.MemberAddressLimitExceededException;
 import com.bukang.member.address.dto.MemberAddressRequestDto;
 import com.bukang.member.app.MemberFacade;
 import com.bukang.member.out.MemberRepository;
@@ -214,8 +215,9 @@ class ApiV1MemberAddressTest {
 		for (int i = 0; i < 6; i++) {
 			ids.add(create(memberId, false));
 		}
-		runTogether(ids.stream().<Runnable>map(id -> () -> command.makeDefault(memberId, id)).toList());
-		assertThat(defaultIds(memberId)).hasSize(1);
+		int success = runTogether(ids.stream().<Runnable>map(id -> () -> command.makeDefault(memberId, id)).toList());
+		assertThat(success).isEqualTo(6);
+		assertThat(defaultIds(memberId)).hasSize(1).allMatch(ids::contains);
 	}
 
 	@Test
@@ -228,31 +230,35 @@ class ApiV1MemberAddressTest {
 		for (int i = 0; i < 5; i++) {
 			tasks.add(() -> command.create(memberId, request("010-1234-5678", true)));
 		}
-		runTogether(tasks);
+		int success = runTogether(tasks);
+		assertThat(success).isEqualTo(1);
 		assertThat(count(memberId)).isEqualTo(10);
 		assertThat(defaultIds(memberId)).hasSize(1);
 	}
 
-	private void runTogether(List<Runnable> tasks) throws Exception {
+	// 성공한 요청 수를 돌려준다. 10개 제한 거절만 실패로 세고, 그 밖의 예외(잠금 시간 초과 등)는 테스트를 깨뜨린다
+	private int runTogether(List<Runnable> tasks) throws Exception {
 		ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
 		CountDownLatch start = new CountDownLatch(1);
-		List<Future<?>> futures = new ArrayList<>();
+		List<Future<Boolean>> futures = new ArrayList<>();
 		for (Runnable task : tasks) {
 			futures.add(pool.submit(() -> {
 				start.await();
 				try {
 					task.run();
-				} catch (RuntimeException ignored) {
-					// 10개 제한으로 거절된 요청
+					return true;
+				} catch (MemberAddressLimitExceededException rejected) {
+					return false;
 				}
-				return null;
 			}));
 		}
 		start.countDown();
-		for (Future<?> future : futures) {
-			future.get(10, TimeUnit.SECONDS);
+		int success = 0;
+		for (Future<Boolean> future : futures) {
+			success += future.get(10, TimeUnit.SECONDS) ? 1 : 0;
 		}
 		pool.shutdown();
+		return success;
 	}
 
 	private long create(long owner, boolean makeDefault) throws Exception {
