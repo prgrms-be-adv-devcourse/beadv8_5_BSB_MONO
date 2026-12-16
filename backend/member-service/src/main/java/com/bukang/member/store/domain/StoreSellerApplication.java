@@ -128,11 +128,18 @@ public class StoreSellerApplication extends BaseEntity {
 		this.payoutAccountCheckedAt = now;
 	}
 
-	public boolean isPayoutAccountRecheckable() {
-		boolean open = status == StoreSellerApplicationStatus.PENDING
+	public boolean isOpen() {
+		return status == StoreSellerApplicationStatus.PENDING
 			|| status == StoreSellerApplicationStatus.APPROVED;
-		return open && (payoutAccountStatus == PayoutAccountStatus.LOOKUP_FAILED
+	}
+
+	public boolean isPayoutAccountRecheckable() {
+		return isOpen() && (payoutAccountStatus == PayoutAccountStatus.LOOKUP_FAILED
 			|| payoutAccountStatus == PayoutAccountStatus.UNVERIFIED);
+	}
+
+	public boolean matchesPayoutAccount(String bankCode, String accountNumber) {
+		return payoutBankCode.equals(bankCode) && payoutAccountNumber.equals(accountNumber);
 	}
 
 	// 정산금을 보낼 수 있는지. 스토어 판매자이면서 계좌가 확인돼야 한다 (정책 9장 1-c)
@@ -235,6 +242,13 @@ public class StoreSellerApplication extends BaseEntity {
 
 	@Override
 	public LocalDateTime getModifyDate() {
-		return reviewedAt != null ? reviewedAt : businessCheckedAt;
+		LocalDateTime latest = businessCheckedAt;
+		if (reviewedAt != null && reviewedAt.isAfter(latest)) {
+			latest = reviewedAt;
+		}
+		if (payoutAccountCheckedAt != null && payoutAccountCheckedAt.isAfter(latest)) {
+			latest = payoutAccountCheckedAt;
+		}
+		return latest;
 	}
 }

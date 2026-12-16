@@ -67,11 +67,12 @@ public class StoreSellerFacade {
 		if (!application.isPayoutAccountRecheckable()) {
 			throw new StoreSellerPayoutAccountRecheckNotAllowedException();
 		}
-		PayoutAccountStatus result = payoutAccountChecker.check(memberId, application.getPayoutBankCode(),
-			application.getPayoutAccountNumber(), application.getBusinessNumber(), application.getBusinessName(),
-			application.getRepresentativeName());
-		return StoreSellerApplicationDto.from(
-			applyUseCase.recheckPayoutAccount(applicationId, result, ClockTimes.now(clock)));
+		String bankCode = application.getPayoutBankCode();
+		String accountNumber = application.getPayoutAccountNumber();
+		PayoutAccountStatus result = payoutAccountChecker.check(memberId, bankCode, accountNumber,
+			application.getBusinessNumber(), application.getBusinessName(), application.getRepresentativeName());
+		return StoreSellerApplicationDto.from(applyUseCase.recheckPayoutAccount(memberId, applicationId, bankCode,
+			accountNumber, result, ClockTimes.now(clock)));
 	}
 
 	// 조회 실패로 남은 내 대기 신청을 다시 조회한다. 남의 신청은 없는 신청처럼 404다
