@@ -143,6 +143,14 @@ final class StoreDisputeApiExamples {
 		{ "status": 400, "code": "INVALID_REQUEST", "message": "분쟁 내용을 작성해주세요.", "data": null }
 		""";
 
+	static final String RESPOND_INVALID_INPUT = """
+		{ "status": 400, "code": "INVALID_REQUEST", "message": "소명 내용을 작성해주세요.", "data": null }
+		""";
+
+	static final String DECIDE_INVALID_INPUT = """
+		{ "status": 400, "code": "INVALID_REQUEST", "message": "판단 사유를 작성해주세요.", "data": null }
+		""";
+
 	static final String REFUND_AMOUNT_INVALID = """
 		{ "status": 400, "code": "STORE_DISPUTE_REFUND_AMOUNT_INVALID", \
 		"message": "환불 금액은 1원 이상, 주문 상품 결제액 이하로 정해주세요.", "data": null }

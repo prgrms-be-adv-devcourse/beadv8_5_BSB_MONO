@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
 
-import com.bukang.common.global.exception.BusinessException;
 import com.bukang.inquiry.store.app.StoreDisputeFacade;
 import com.bukang.inquiry.store.domain.StoreDisputeType;
+import com.bukang.inquiry.store.domain.exception.StoreDisputeDuplicateException;
 import com.bukang.inquiry.store.dto.StoreDisputeCreateRequestDto;
 import com.bukang.inquiry.store.out.StoreDisputeRepository;
 import com.bukang.inquiry.store.out.StoreOrderItem;
@@ -166,7 +166,7 @@ class ApiV1StoreDisputeTest extends InquiryTestBase {
 				disputeFacade.create(ME, new StoreDisputeCreateRequestDto(ITEM, StoreDisputeType.NOT_RECEIVED,
 					"받지 못했습니다.", List.of()));
 				return true;
-			} catch (BusinessException exception) {
+			} catch (StoreDisputeDuplicateException exception) {
 				return false;
 			}
 		};

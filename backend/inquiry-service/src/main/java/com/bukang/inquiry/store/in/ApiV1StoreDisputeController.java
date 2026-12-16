@@ -130,7 +130,7 @@ public class ApiV1StoreDisputeController {
 			content = @Content(examples = @ExampleObject(value = StoreDisputeApiExamples.RESPOND_SUCCESS))),
 		@ApiResponse(responseCode = "400", description = "입력값 검증 실패",
 			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.INVALID_INPUT))),
+				examples = @ExampleObject(value = StoreDisputeApiExamples.RESPOND_INVALID_INPUT))),
 		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
 			content = @Content(schema = @Schema(implementation = RsData.class),
 				examples = @ExampleObject(value = StoreDisputeApiExamples.LOGIN_REQUIRED))),
@@ -180,8 +180,10 @@ public class ApiV1StoreDisputeController {
 		@ApiResponse(responseCode = "200", description = "판단 성공",
 			content = @Content(examples = @ExampleObject(value = StoreDisputeApiExamples.DECIDE_SUCCESS))),
 		@ApiResponse(responseCode = "400", description = "입력값 검증 실패 또는 환불 금액이 범위를 벗어남",
-			content = @Content(schema = @Schema(implementation = RsData.class),
-				examples = @ExampleObject(value = StoreDisputeApiExamples.REFUND_AMOUNT_INVALID))),
+			content = @Content(schema = @Schema(implementation = RsData.class), examples = {
+				@ExampleObject(name = "입력값 검증 실패", value = StoreDisputeApiExamples.DECIDE_INVALID_INPUT),
+				@ExampleObject(name = "환불 금액 범위", value = StoreDisputeApiExamples.REFUND_AMOUNT_INVALID)
+			})),
 		@ApiResponse(responseCode = "401", description = "회원 ID 헤더 없음 (로그인하지 않은 요청)",
 			content = @Content(schema = @Schema(implementation = RsData.class),
 				examples = @ExampleObject(value = StoreDisputeApiExamples.LOGIN_REQUIRED))),
