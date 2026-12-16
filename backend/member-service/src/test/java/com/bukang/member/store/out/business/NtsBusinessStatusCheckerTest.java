@@ -60,6 +60,12 @@ class NtsBusinessStatusCheckerTest {
 		server.expect(requestTo(URL)).andRespond(withException(new ConnectException("refused")));
 		server.expect(requestTo(URL)).andRespond(withServerError());
 		server.expect(requestTo(URL)).andRespond(withSuccess("{\"data\": []}", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(URL)).andRespond(withSuccess(
+			"{\"status_code\": \"ERROR\", \"data\": [{\"b_stt_cd\": \"\"}]}", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(URL)).andRespond(withSuccess(
+			"{\"status_code\": \"OK\", \"data\": [{}]}", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(URL)).andRespond(withSuccess(
+			"{\"status_code\": \"OK\", \"data\": [null]}", MediaType.APPLICATION_JSON));
 		respond("99");
 
 		assertThat(checker.check("1234567890")).isEqualTo(BusinessStatusLookup.failed(BusinessStatusLookup.TIMEOUT));
@@ -67,10 +73,10 @@ class NtsBusinessStatusCheckerTest {
 			.isEqualTo(BusinessStatusLookup.failed(BusinessStatusLookup.UNAVAILABLE));
 		assertThat(checker.check("1234567890"))
 			.isEqualTo(BusinessStatusLookup.failed(BusinessStatusLookup.UNAVAILABLE));
-		assertThat(checker.check("1234567890"))
-			.isEqualTo(BusinessStatusLookup.failed(BusinessStatusLookup.UNEXPECTED_RESPONSE));
-		assertThat(checker.check("1234567890"))
-			.isEqualTo(BusinessStatusLookup.failed(BusinessStatusLookup.UNEXPECTED_RESPONSE));
+		for (int i = 0; i < 5; i++) {
+			assertThat(checker.check("1234567890"))
+				.isEqualTo(BusinessStatusLookup.failed(BusinessStatusLookup.UNEXPECTED_RESPONSE));
+		}
 		server.verify();
 	}
 

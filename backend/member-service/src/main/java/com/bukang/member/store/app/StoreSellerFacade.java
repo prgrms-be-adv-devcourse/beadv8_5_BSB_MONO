@@ -60,10 +60,12 @@ public class StoreSellerFacade {
 			throw new StoreSellerBusinessRecheckNotAllowedException();
 		}
 		BusinessStatusLookup lookup = businessStatusChecker.check(application.businessNumberDigits());
-		return StoreSellerApplicationDto.from(applyUseCase.recheck(applicationId, lookup, ClockTimes.now(clock)));
+		return StoreSellerApplicationDto.from(
+			applyUseCase.recheck(memberId, applicationId, lookup, ClockTimes.now(clock)));
 	}
 
 	public StoreSellerApplicationDto findMine(long memberId) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
 		return applicationRepository.findFirstByMemberIdOrderByIdDesc(memberId)
 			.map(StoreSellerApplicationDto::from)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);

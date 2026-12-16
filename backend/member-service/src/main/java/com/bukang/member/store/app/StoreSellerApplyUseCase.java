@@ -11,6 +11,7 @@ import com.bukang.member.store.domain.StoreSellerApplication;
 import com.bukang.member.store.domain.StoreSellerApplicationStatus;
 import com.bukang.member.store.domain.exception.StoreSellerAlreadyAppliedException;
 import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundException;
+import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 
@@ -42,10 +43,16 @@ public class StoreSellerApplyUseCase {
 		));
 	}
 
-	// 같은 신청을 동시에 재조회하면 뒤 요청은 이미 바뀐 상태를 읽고 그대로 돌려준다(두 번째 조회 결과는 버림)
-	public StoreSellerApplication recheck(long applicationId, BusinessStatusLookup lookup, LocalDateTime now) {
+	// 회원 행 → 신청 행 순으로 잠가 탈퇴와 경합해도 404를 지킨다. 동시 재조회로 이미 바뀐 대기 신청은 그대로 돌려주고, 끝난 신청은 409
+	public StoreSellerApplication recheck(long memberId, long applicationId, BusinessStatusLookup lookup,
+		LocalDateTime now) {
+		memberRepository.getActiveForUpdate(memberId);
 		StoreSellerApplication application = applicationRepository.findByIdForUpdate(applicationId)
+			.filter(found -> found.getMemberId() == memberId)
 			.orElseThrow(StoreSellerApplicationNotFoundException::new);
+		if (application.getStatus() != StoreSellerApplicationStatus.PENDING) {
+			throw new StoreSellerBusinessRecheckNotAllowedException();
+		}
 		if (application.isRecheckable()) {
 			application.recheckBusiness(lookup, now);
 		}
