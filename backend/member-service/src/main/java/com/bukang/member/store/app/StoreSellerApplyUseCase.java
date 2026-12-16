@@ -66,8 +66,9 @@ public class StoreSellerApplyUseCase {
 	}
 
 	// 계좌가 불일치·조회 실패면 정산이 보류된다고 신청자에게 알린다. 커밋된 뒤에만 보낸다(NotificationKafkaSender)
+	// 부적격으로 끝난 신청은 정산할 일이 없어 알리지 않는다
 	private void notifyIfPayoutHeld(StoreSellerApplication application) {
-		if (!application.isPayoutHeld()) {
+		if (!application.isPayoutHeld() || application.getStatus() == StoreSellerApplicationStatus.INELIGIBLE) {
 			return;
 		}
 		String body = application.getPayoutAccountStatus() == PayoutAccountStatus.MISMATCH

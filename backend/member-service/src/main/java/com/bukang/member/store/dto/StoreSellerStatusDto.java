@@ -25,7 +25,7 @@ public record StoreSellerStatusDto(
 	@Schema(description = "정산금을 지급할 수 있으면 true (스토어 판매자이면서 계좌가 확인됨)", example = "true")
 	boolean payable,
 	@Schema(description = "지급 보류 사유 (NOT_STORE_SELLER, PAYOUT_ACCOUNT_UNVERIFIED, PAYOUT_ACCOUNT_MISMATCH, "
-		+ "PAYOUT_ACCOUNT_LOOKUP_FAILED). 지급할 수 있으면 null", example = "null")
+		+ "PAYOUT_ACCOUNT_LOOKUP_FAILED). 지급할 수 있으면 null", example = "PAYOUT_ACCOUNT_MISMATCH")
 	String payoutHoldReason
 ) {
 	public static StoreSellerStatusDto of(long memberId, StoreSellerApplication application) {

@@ -37,6 +37,8 @@ import com.bukang.member.out.payoutaccount.InMemoryPayoutAccountVerifyLimiter;
 import com.bukang.member.out.payoutaccount.PayoutAccountInquiry;
 import com.bukang.member.out.payoutaccount.StubPayoutAccountVerifier;
 import com.bukang.member.store.app.StoreSellerFacade;
+import com.bukang.member.store.domain.BusinessStatus;
+import com.bukang.member.store.domain.BusinessStatusLookup;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.store.out.business.StubBusinessStatusChecker;
 import com.bukang.member.support.MemberFixture;
@@ -181,6 +183,23 @@ class ApiV1StoreSellerPayoutAccountTest {
 			assertThat(limiter.tryAcquire(memberId)).isTrue();
 		}
 		assertThat(limiter.tryAcquire(memberId)).isFalse();
+	}
+
+	@Test
+	@DisplayName("휴업·폐업으로 끝난 신청은 계좌 조회에 실패해도 지급 보류 알림을 보내지 않고 다시 확인할 수 없다")
+	void ineligibleApplicationIsNotNotified() throws Exception {
+		businessChecker.willReturn(BusinessStatusLookup.of(BusinessStatus.CLOSED));
+		verifier.answer(inquiry -> {
+			throw new SellerAccountVerifyUnavailableException();
+		});
+
+		long applicationId = idOf(apply(memberId)
+			.andExpect(jsonPath("$.data.status").value("INELIGIBLE"))
+			.andExpect(jsonPath("$.data.payoutAccountStatus").value("LOOKUP_FAILED"))
+			.andExpect(jsonPath("$.data.payoutAccountRecheckable").value(false)));
+
+		assertThat(heldNotifications()).isEmpty();
+		recheck(memberId, applicationId).andExpect(status().isConflict());
 	}
 
 	@Test
