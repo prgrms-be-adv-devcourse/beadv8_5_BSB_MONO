@@ -186,6 +186,9 @@ public class StoreSellerApplication extends BaseEntity {
 
 	// 신청자가 탈퇴하면 대기 신청을 반려한다. 심사한 관리자는 없어 reviewedBy는 비워 둔다
 	public void rejectByWithdrawal(LocalDateTime now) {
+		if (status != StoreSellerApplicationStatus.PENDING) {
+			throw new IllegalStateException("대기 중 신청만 탈퇴 반려할 수 있습니다.");
+		}
 		this.status = StoreSellerApplicationStatus.REJECTED;
 		this.reviewedAt = now;
 		this.rejectReason = WITHDRAWN_REJECT_REASON;
