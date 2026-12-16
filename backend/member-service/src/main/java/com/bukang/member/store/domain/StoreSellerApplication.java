@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import com.bukang.common.global.crypto.EncryptedStringConverter;
 import com.bukang.common.global.jpa.entity.BaseEntity;
 import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
+import com.bukang.member.store.domain.exception.StoreSellerNotReviewableException;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -115,6 +116,29 @@ public class StoreSellerApplication extends BaseEntity {
 		applyLookup(lookup, now);
 	}
 
+	// 대기 중이면서 국세청이 정상이라고 답한 신청만 승인한다 (CRC-35 M02). 조회 실패는 재조회로 정상이 된 뒤 승인한다
+	public void approve(long adminId, LocalDateTime now) {
+		requirePending();
+		if (businessStatus != BusinessStatus.NORMAL) {
+			throw new StoreSellerNotReviewableException("국세청이 정상 사업자라고 답한 신청만 승인할 수 있습니다.");
+		}
+		review(adminId, now);
+		this.status = StoreSellerApplicationStatus.APPROVED;
+	}
+
+	// 반려는 사업자 상태와 상관없이 대기 중이면 할 수 있다. 사유는 신청자가 내 신청 조회로 본다
+	public void reject(long adminId, String reason, LocalDateTime now) {
+		requirePending();
+		review(adminId, now);
+		this.status = StoreSellerApplicationStatus.REJECTED;
+		this.rejectReason = reason;
+	}
+
+	// 스토어 상품을 등록·판매할 수 있는 판매자인지. 판매 정지는 M04에서 더한다
+	public boolean isSellable() {
+		return status == StoreSellerApplicationStatus.APPROVED;
+	}
+
 	// 신청자가 탈퇴하면 대기 신청을 반려한다. 심사한 관리자는 없어 reviewedBy는 비워 둔다
 	public void rejectByWithdrawal(LocalDateTime now) {
 		this.status = StoreSellerApplicationStatus.REJECTED;
@@ -124,6 +148,17 @@ public class StoreSellerApplication extends BaseEntity {
 
 	public boolean isRecheckable() {
 		return status == StoreSellerApplicationStatus.PENDING && businessStatus == BusinessStatus.LOOKUP_FAILED;
+	}
+
+	private void requirePending() {
+		if (status != StoreSellerApplicationStatus.PENDING) {
+			throw new StoreSellerNotReviewableException("이미 심사했거나 끝난 스토어 입점 신청입니다.");
+		}
+	}
+
+	private void review(long adminId, LocalDateTime now) {
+		this.reviewedBy = adminId;
+		this.reviewedAt = now;
 	}
 
 	private void applyLookup(BusinessStatusLookup lookup, LocalDateTime now) {

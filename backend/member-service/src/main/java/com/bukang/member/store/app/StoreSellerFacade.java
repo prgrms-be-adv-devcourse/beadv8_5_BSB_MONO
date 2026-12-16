@@ -19,6 +19,7 @@ import com.bukang.member.store.domain.exception.StoreSellerApplicationNotFoundEx
 import com.bukang.member.store.domain.exception.StoreSellerBusinessRecheckNotAllowedException;
 import com.bukang.member.store.dto.StoreSellerApplicationDto;
 import com.bukang.member.store.dto.StoreSellerApplyRequestDto;
+import com.bukang.member.store.dto.StoreSellerStatusDto;
 import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.store.out.business.BusinessStatusChecker;
 
@@ -38,6 +39,7 @@ public class StoreSellerFacade {
 	private final StoreSellerApplyUseCase applyUseCase;
 	private final BusinessStatusChecker businessStatusChecker;
 	private final AdminVerifyUseCase adminVerifyUseCase;
+	private final StoreSellerReviewUseCase reviewUseCase;
 
 	// 신청할 수 없는 회원은 국세청에 묻기 전에 막는다. 저장할 때 락을 잡고 한 번 더 확인한다
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -74,5 +76,26 @@ public class StoreSellerFacade {
 				StoreSellerApplicationStatus.PENDING, BusinessStatus.NORMAL).stream()
 			.map(StoreSellerApplicationDto::from)
 			.toList();
+	}
+
+	@Transactional
+	public StoreSellerApplicationDto approve(long adminId, long applicationId) {
+		adminVerifyUseCase.verify(adminId);
+		return StoreSellerApplicationDto.from(reviewUseCase.approve(adminId, applicationId, ClockTimes.now(clock)));
+	}
+
+	@Transactional
+	public StoreSellerApplicationDto reject(long adminId, long applicationId, String reason) {
+		adminVerifyUseCase.verify(adminId);
+		return StoreSellerApplicationDto.from(
+			reviewUseCase.reject(adminId, applicationId, reason, ClockTimes.now(clock)));
+	}
+
+	// 내부 호출용. 탈퇴했거나 없는 회원은 404다
+	public StoreSellerStatusDto findSellerStatus(long memberId) {
+		memberRepository.findActiveById(memberId).orElseThrow(MemberNotFoundException::new);
+		return applicationRepository.findFirstByMemberIdOrderByIdDesc(memberId)
+			.map(application -> StoreSellerStatusDto.of(memberId, application))
+			.orElseGet(() -> StoreSellerStatusDto.none(memberId));
 	}
 }

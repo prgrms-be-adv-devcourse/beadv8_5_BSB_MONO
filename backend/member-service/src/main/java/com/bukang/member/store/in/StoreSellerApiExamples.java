@@ -201,4 +201,100 @@ final class StoreSellerApiExamples {
 
 	private StoreSellerApiExamples() {
 	}
+
+	static final String APPROVE_SUCCESS = """
+		{
+			"status": 200,
+			"message": "스토어 입점 신청을 승인했습니다.",
+			"data": {
+				"id": 1,
+				"memberId": 7,
+				"status": "APPROVED",
+				"businessStatus": "NORMAL",
+				"businessLookupFailure": null,
+				"businessRecheckable": false,
+				"businessCheckedAt": "2026-12-13T11:05:12",
+				"businessNumber": "123-45-67890",
+				"mailOrderNumber": "2026-서울강남-01234",
+				"businessName": "크루런 스포츠",
+				"representativeName": "김러너",
+				"bankCode": "004",
+				"accountNumberLast4": "0678",
+				"requestedAt": "2026-12-13T11:05:12",
+				"reviewedAt": "2026-12-16T14:00:00",
+				"rejectReason": null
+			}
+		}
+		""";
+
+	static final String REJECT_SUCCESS = """
+		{
+			"status": 200,
+			"message": "스토어 입점 신청을 반려했습니다.",
+			"data": {
+				"id": 1,
+				"memberId": 7,
+				"status": "REJECTED",
+				"businessStatus": "NORMAL",
+				"businessLookupFailure": null,
+				"businessRecheckable": false,
+				"businessCheckedAt": "2026-12-13T11:05:12",
+				"businessNumber": "123-45-67890",
+				"mailOrderNumber": "2026-서울강남-01234",
+				"businessName": "크루런 스포츠",
+				"representativeName": "김러너",
+				"bankCode": "004",
+				"accountNumberLast4": "0678",
+				"requestedAt": "2026-12-13T11:05:12",
+				"reviewedAt": "2026-12-16T14:00:00",
+				"rejectReason": "통신판매업 신고번호를 확인할 수 없습니다."
+			}
+		}
+		""";
+
+	static final String REJECT_INVALID_INPUT = """
+		{ "status": 400, "code": "INVALID_REQUEST", "message": "반려 사유를 작성해주세요.", "data": null }
+		""";
+
+	static final String ALREADY_REVIEWED = """
+		{
+			"status": 409,
+			"code": "STORE_SELLER_NOT_REVIEWABLE",
+			"message": "이미 심사했거나 끝난 스토어 입점 신청입니다.",
+			"data": null
+		}
+		""";
+
+	static final String NOT_NORMAL_BUSINESS = """
+		{
+			"status": 409,
+			"code": "STORE_SELLER_NOT_REVIEWABLE",
+			"message": "국세청이 정상 사업자라고 답한 신청만 승인할 수 있습니다.",
+			"data": null
+		}
+		""";
+
+	static final String STATUS_SELLABLE = """
+		{
+			"status": 200,
+			"message": "스토어 판매자 상태를 조회했습니다.",
+			"data": { "memberId": 7, "applicationId": 1, "status": "APPROVED", "sellable": true }
+		}
+		""";
+
+	static final String STATUS_PENDING = """
+		{
+			"status": 200,
+			"message": "스토어 판매자 상태를 조회했습니다.",
+			"data": { "memberId": 7, "applicationId": 1, "status": "PENDING", "sellable": false }
+		}
+		""";
+
+	static final String STATUS_NONE = """
+		{
+			"status": 200,
+			"message": "스토어 판매자 상태를 조회했습니다.",
+			"data": { "memberId": 7, "applicationId": null, "status": null, "sellable": false }
+		}
+		""";
 }
