@@ -20,12 +20,12 @@ import com.bukang.member.domain.exception.WithdrawTicketLeftException;
 import com.bukang.member.out.MemberRepository;
 import com.bukang.member.out.RefreshTokenRepository;
 import com.bukang.member.out.SellerRepository;
-import com.bukang.member.store.domain.StoreSellerApplicationStatus;
-import com.bukang.member.store.out.StoreSellerApplicationRepository;
 import com.bukang.member.out.cash.CashBalancePort;
 import com.bukang.member.out.order.ActiveTicketPort;
 import com.bukang.member.out.payout.UnpaidPayoutPort;
 import com.bukang.member.out.product.SellerRacePort;
+import com.bukang.member.store.domain.StoreSellerApplicationStatus;
+import com.bukang.member.store.out.StoreSellerApplicationRepository;
 
 import lombok.RequiredArgsConstructor;
 
