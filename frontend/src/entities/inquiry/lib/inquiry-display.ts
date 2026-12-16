@@ -9,6 +9,7 @@ export const TYPE_LABEL: Record<InquiryType, string> = {
   KIT_DELIVERY: '기념품 · 배송',
   ETC: '기타',
   SELLER_SUPPORT: '판매자 문의',
+  STORE_PRODUCT: '상품 문의',
 }
 
 /** 문의 종류를 고르는 카드 (M37). 답하는 쪽은 종류로 정해진다 */
@@ -26,6 +27,7 @@ export const ASSIGNEE_OF: Record<InquiryType, InquiryAssignee> = {
   KIT_DELIVERY: 'SELLER',
   ETC: 'ADMIN',
   SELLER_SUPPORT: 'ADMIN',
+  STORE_PRODUCT: 'SELLER',
 }
 
 export const ASSIGNEE_ANSWERER: Record<InquiryAssignee, string> = {

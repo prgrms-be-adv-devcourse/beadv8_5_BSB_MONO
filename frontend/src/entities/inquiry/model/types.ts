@@ -1,5 +1,6 @@
 // 백엔드 inquiry-service의 InquiryDto · InquiryManagePageDto · InquiryOrderDto와 같은 모양
-export type InquiryType = 'APPLY_PAYMENT' | 'RACE_VENUE' | 'KIT_DELIVERY' | 'ETC' | 'SELLER_SUPPORT'
+export type InquiryType =
+  'APPLY_PAYMENT' | 'RACE_VENUE' | 'KIT_DELIVERY' | 'ETC' | 'SELLER_SUPPORT' | 'STORE_PRODUCT'
 export type InquiryAssignee = 'SELLER' | 'ADMIN'
 export type InquiryStatus = 'WAITING' | 'ANSWERED'
 
