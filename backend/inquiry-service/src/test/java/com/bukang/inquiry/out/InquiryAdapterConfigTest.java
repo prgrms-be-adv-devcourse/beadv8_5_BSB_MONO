@@ -95,6 +95,7 @@ class InquiryAdapterConfigTest {
 			.doesNotHaveBean(MemberSellerPort.class)
 			.doesNotHaveBean(MemberNicknamesPort.class)
 			.doesNotHaveBean(RaceSellerPort.class)
+			.doesNotHaveBean(StoreProductSellerPort.class)
 			.doesNotHaveBean(OrderLookupPort.class));
 	}
 

@@ -24,6 +24,7 @@ export type Inquiry = {
   id: number
   raceId: number | null
   orderId: number | null
+  productId?: number | null
   type: InquiryType
   assignee: InquiryAssignee
   title: string
