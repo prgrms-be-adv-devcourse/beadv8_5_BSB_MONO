@@ -60,11 +60,11 @@ class AiModelConfigTest {
 		}
 
 		@Test
-		@DisplayName("모델과 생각 양 최소 설정이 OpenAI 기본 옵션에 들어간다")
+		@DisplayName("모델과 생각 양(none) 설정이 OpenAI 기본 옵션에 들어간다")
 		void defaultOptions() {
 			OpenAiChatOptions options = (OpenAiChatOptions)context.getBean(OpenAiChatModel.class).getDefaultOptions();
-			assertThat(options.getModel()).isEqualTo("gpt-5-mini");
-			assertThat(options.getReasoningEffort()).isEqualTo("minimal");
+			assertThat(options.getModel()).isEqualTo("gpt-6-luna");
+			assertThat(options.getReasoningEffort()).isEqualTo("none");
 		}
 	}
 }

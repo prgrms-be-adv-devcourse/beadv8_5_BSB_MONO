@@ -74,12 +74,14 @@ spring:
       # 키는 backend/.env의 OPENAI_API_KEY로만 받는다. 비어 있어도 앱은 뜨고, 질문하면 503(AI_MODEL_UNAVAILABLE)으로 답한다
       api-key: ${OPENAI_API_KEY:}
       chat:
-        # 추천값(미확정): Spring AI 2.0.2의 기본 모델
-        model: gpt-5-mini
+        # 추천값(미확정): gpt-5-mini가 2026-12-11에 종료되어 바꿨다
+        # Spring AI 2.0.2는 Chat Completions만 부른다. gpt-6-luna는 생각 양이 none일 때만 여기서 도구를 부를 수 있다
+        # (gpt-6.1-terra는 도구 호출에 Responses API가 필요해 지금 버전으로는 조회 도구가 깨진다)
+        model: gpt-6-luna
         options:
-          # 생각 양 최소: 11/16 로컬 측정(질문 6개×2번) 기본 3.9~12.1초 → minimal 0.8~3.6초, 답의 숫자는 같음
-          # 숫자 조회만 하는 지금 도구 기준이다. 분석 질문을 더하면 그 질문만 높인다. 추천값(미확정)
-          reasoning-effort: minimal
+          # 생각하지 않음: none이 아니면 Chat Completions에서 도구 호출이 막힌다 (gpt-6-luna 문서)
+          # 11/16 측정(gpt-5-mini)에서도 생각 양을 줄이면 답의 숫자는 같고 0.8~3.6초로 빨랐다
+          reasoning-effort: none
     chat:
       memory:
         repository:
